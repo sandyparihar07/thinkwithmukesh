@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Batti Sir's hero gestures: quiet inviting motion, a brief idea celebration,
+   and a small speaking bounce. These never alter the mascot's facial artwork. */
+@keyframes batti-invite {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(-1.2deg); }
+}
+@keyframes batti-celebrate {
+  0%, 100% { transform: translateY(0) scale(1); }
+  26% { transform: translateY(-8px) scale(1.025); }
+  52% { transform: translateY(0) scale(.995); }
+  73% { transform: translateY(-3px) scale(1); }
+}
+@keyframes batti-speaking {
+  0%, 100% { transform: translateY(0) rotate(-.5deg); }
+  50% { transform: translateY(-3px) rotate(.5deg); }
+}
+@keyframes batti-bulb-invite {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,204,0,.22); }
+  55% { box-shadow: 0 0 0 7px rgba(255,204,0,.18); }
+}
+.batti-hero-inviting { transform-origin: 50% 90%; animation: batti-invite 3.3s ease-in-out infinite; }
+.batti-hero-celebrating { transform-origin: 50% 90%; animation: batti-celebrate .86s ease-out both; }
+.batti-hero-speaking { transform-origin: 50% 90%; animation: batti-speaking .6s ease-in-out infinite; }
+.batti-bulb-invite { animation: batti-bulb-invite 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .batti-hero-inviting, .batti-hero-celebrating, .batti-hero-speaking, .batti-bulb-invite { animation: none !important; }
+}
