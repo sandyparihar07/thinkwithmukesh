@@ -1,5 +1,5 @@
 /**
- * ThinkWithM Blog CMS Admin Studio (/blog/twm-admin)
+ * ThinkWithM Blog CMS Admin Studio (/insights/twm-admin)
  * Full CRUD: Dashboard, All Posts (Draft / Scheduled / Published),
  * Rich Text Editor (Quill v2 + HTML source toggle), URL slug, Categories,
  * Tags, Takeaways, Featured Image upload/picker, SEO + SERP preview,
@@ -13,6 +13,7 @@
     selectedPostIds: new Set(),
     categories: [],
     allTags: [],
+    metaLoaded: false,
     editingPostId: null,
     editorQuill: null,
     editorHtmlMode: false,
@@ -196,20 +197,64 @@
     return res.media;
   }
 
+  function updateSidebarCounts(counts) {
+    if (!counts) return;
+    state.counts = {
+      all: counts.all ?? counts.total_posts ?? state.counts.all,
+      published: counts.published ?? state.counts.published,
+      scheduled: counts.scheduled ?? state.counts.scheduled,
+      draft: counts.draft ?? counts.drafts ?? state.counts.draft,
+    };
+    const setTxt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    };
+    setTxt('nav-count-all', state.counts.all);
+    setTxt('nav-count-scheduled', state.counts.scheduled);
+    setTxt('nav-count-draft', state.counts.draft);
+    setTxt('nav-count-published', state.counts.published);
+  }
+
+  function setProgress(active) {
+    document.getElementById('cms-progress')?.classList.toggle('hidden', !active);
+  }
+
+  function bindPasswordToggles(root = document) {
+    root.querySelectorAll('[data-pw-toggle]').forEach((btn) => {
+      if (btn.dataset.pwBound === '1') return;
+      btn.dataset.pwBound = '1';
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-pw-toggle');
+        const input = document.getElementById(targetId);
+        if (!input) return;
+        const showing = input.type === 'text';
+        input.type = showing ? 'password' : 'text';
+        const nextLabel = showing ? 'Show password' : 'Hide password';
+        btn.setAttribute('aria-label', nextLabel);
+        btn.setAttribute('title', nextLabel);
+        btn.setAttribute('aria-pressed', String(!showing));
+        btn.innerHTML = showing
+          ? '<i data-lucide="eye" class="w-4 h-4"></i>'
+          : '<i data-lucide="eye-off" class="w-4 h-4"></i>';
+        refreshIcons(btn);
+      });
+    });
+  }
+
+  async function ensureMetaLoaded() {
+    if (state.metaLoaded) return;
+    await syncMeta();
+  }
+
   async function syncMeta() {
     try {
-      const [catsRes, tagsRes, postsMeta] = await Promise.all([
+      const [catsRes, tagsRes] = await Promise.all([
         api('/api/admin/categories'),
         api('/api/admin/tags'),
-        api('/api/admin/posts?page=1&limit=1'),
       ]);
       state.categories = catsRes.categories || [];
       state.allTags = tagsRes.tags || [];
-      state.counts = postsMeta.counts || { all: 0, published: 0, scheduled: 0, draft: 0 };
-      document.getElementById('nav-count-all').textContent = state.counts.all;
-      document.getElementById('nav-count-scheduled').textContent = state.counts.scheduled;
-      document.getElementById('nav-count-draft').textContent = state.counts.draft;
-      document.getElementById('nav-count-published').textContent = state.counts.published;
+      state.metaLoaded = true;
     } catch {}
   }
 
@@ -267,15 +312,22 @@
       state.selectedPostIds.clear();
     }
     updateSidebarActive(view, state.postFilters.status);
-    await syncMeta();
-
-    if (view === 'dashboard') await renderDashboard();
-    else if (view === 'posts') await renderPosts();
-    else if (view === 'editor') await renderEditor(opts.postId ?? null);
-    else if (view === 'categories') await renderCategories();
-    else if (view === 'tags') await renderTags();
-    else if (view === 'media') await renderMediaLibrary();
-    else if (view === 'settings') await renderSettings();
+    setProgress(true);
+    try {
+      if (view === 'dashboard') await renderDashboard();
+      else if (view === 'posts') {
+        if (!state.metaLoaded) ensureMetaLoaded();
+        await renderPosts();
+      } else if (view === 'editor') {
+        await ensureMetaLoaded();
+        await renderEditor(opts.postId ?? null);
+      } else if (view === 'categories') await renderCategories();
+      else if (view === 'tags') await renderTags();
+      else if (view === 'media') await renderMediaLibrary();
+      else if (view === 'settings') await renderSettings();
+    } finally {
+      setProgress(false);
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -293,6 +345,7 @@
     const main = document.getElementById('cms-main');
     const data = await api('/api/admin/dashboard');
     const s = data.stats;
+    updateSidebarCounts(s);
     const maxCat = Math.max(1, ...data.by_category.map((c) => c.count));
 
     main.innerHTML = `
@@ -432,7 +485,7 @@
                       <button type="button" data-edit-post="${p.id}" class="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-xs font-bold">Edit</button>
                       ${
                         p.status === 'published'
-                          ? `<a href="/blog/${encodeURIComponent(p.slug)}" target="_blank" class="inline-block px-2.5 py-1 rounded-lg bg-[#000000] text-white text-xs font-bold hover:opacity-90">View</a>`
+                          ? `<a href="/insights/${encodeURIComponent(p.slug)}" target="_blank" class="inline-block px-2.5 py-1 rounded-lg bg-[#000000] text-white text-xs font-bold hover:opacity-90">View</a>`
                           : ''
                       }
                     </td>
@@ -486,7 +539,7 @@
     if (f.tag) qs.set('tag', f.tag);
 
     const data = await api(`/api/admin/posts?${qs.toString()}`);
-    state.counts = data.counts;
+    updateSidebarCounts(data.counts);
     const posts = data.posts;
     const pag = data.pagination;
 
@@ -592,7 +645,7 @@
                               }
                               <div class="min-w-0">
                                 <button type="button" data-edit-post="${p.id}" class="font-extrabold text-[#000000] hover:underline text-left line-clamp-2">${esc(p.title)}</button>
-                                <div class="text-[11px] font-mono text-neutral-500 truncate">/blog/${esc(p.slug)}</div>
+                                <div class="text-[11px] font-mono text-neutral-500 truncate">/insights/${esc(p.slug)}</div>
                               </div>
                             </div>
                           </td>
@@ -623,7 +676,7 @@
                               <button type="button" data-edit-post="${p.id}" title="Edit" class="p-2 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] transition"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                               ${
                                 p.status === 'published'
-                                  ? `<a href="/blog/${encodeURIComponent(p.slug)}" target="_blank" title="View Live" class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] hover:opacity-90 transition"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>`
+                                  ? `<a href="/insights/${encodeURIComponent(p.slug)}" target="_blank" title="View Live" class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] hover:opacity-90 transition"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>`
                                   : ''
                               }
                               <button type="button" data-dup-post="${p.id}" title="Duplicate as Draft" class="p-2 rounded-lg bg-neutral-100 hover:bg-neutral-200 transition"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
@@ -860,7 +913,7 @@
             <div class="flex flex-wrap items-center gap-2 text-xs">
               <span class="font-bold text-neutral-500">Permalink URL:</span>
               <div class="flex-1 min-w-[220px] flex items-center rounded-lg border border-neutral-300 bg-[#FAFAFA] overflow-hidden">
-                <span class="px-2.5 py-1.5 bg-neutral-100 border-r border-neutral-200 font-mono text-neutral-500">/blog/</span>
+                <span class="px-2.5 py-1.5 bg-neutral-100 border-r border-neutral-200 font-mono text-neutral-500">/insights/</span>
                 <input id="ed-slug" type="text" value="${esc(post.slug)}" placeholder="auto-generated-url-slug"
                   class="flex-1 px-2.5 py-1.5 font-mono text-[#000000] bg-transparent focus:outline-none" />
               </div>
@@ -923,7 +976,7 @@
 
             <!-- Live Google Snippet Preview -->
             <div class="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-1">
-              <div class="text-[11px] text-neutral-500 font-mono truncate">https://thinkwithm.com/blog/<span id="serp-slug">${esc(post.slug || 'your-post-url')}</span></div>
+              <div class="text-[11px] text-neutral-500 font-mono truncate">https://thinkwithm.com/insights/<span id="serp-slug">${esc(post.slug || 'your-post-url')}</span></div>
               <div id="serp-title" class="text-base font-bold text-[#1a0dab] leading-snug truncate">${esc(post.seo_title || post.title || 'Your SEO Title Preview')}</div>
               <div id="serp-desc" class="text-xs text-neutral-600 line-clamp-2">${esc(post.seo_description || post.excerpt || 'Add a meta description to control how this post appears in Google search results.')}</div>
             </div>
@@ -1048,7 +1101,7 @@
             ${
               postId
                 ? `<div class="flex items-center justify-between pt-2 border-t border-neutral-100 text-xs">
-                    ${post.status === 'published' ? `<a href="/blog/${encodeURIComponent(post.slug)}" target="_blank" class="font-bold underline">View Live Post ↗</a>` : '<span></span>'}
+                    ${post.status === 'published' ? `<a href="/insights/${encodeURIComponent(post.slug)}" target="_blank" class="font-bold underline">View Live Post ↗</a>` : '<span></span>'}
                     <button type="button" id="ed-btn-delete" class="font-bold text-red-600 hover:underline">Delete Post</button>
                   </div>`
                 : ''
@@ -1526,7 +1579,7 @@
             <div class="px-6 py-4 bg-[#000000] text-white flex items-center justify-between">
               <div class="flex items-center gap-2 text-xs font-bold">
                 <span class="px-2.5 py-0.5 rounded bg-[#FFCC00] text-[#000000] uppercase">Live Preview</span>
-                <span class="text-neutral-400 font-mono">/blog/${esc(p.slug || 'preview')}</span>
+                <span class="text-neutral-400 font-mono">/insights/${esc(p.slug || 'preview')}</span>
               </div>
               <button type="button" data-modal-close class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700"><i data-lucide="x" class="w-4 h-4"></i></button>
             </div>
@@ -2004,11 +2057,23 @@
             <h3 class="font-display font-extrabold text-base">Change Admin Password</h3>
             <div>
               <label for="pw-current" class="block text-xs font-bold text-neutral-600 mb-1">Current Password</label>
-              <input id="pw-current" type="password" required class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+              <div class="relative">
+                <input id="pw-current" type="password" required class="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-neutral-300 text-sm" />
+                <button type="button" data-pw-toggle="pw-current" aria-label="Show password" aria-pressed="false" title="Show password"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-500 hover:text-[#000000]">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
             </div>
             <div>
               <label for="pw-new" class="block text-xs font-bold text-neutral-600 mb-1">New Password (min 8 chars)</label>
-              <input id="pw-new" type="password" required minlength="8" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+              <div class="relative">
+                <input id="pw-new" type="password" required minlength="8" class="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-neutral-300 text-sm" />
+                <button type="button" data-pw-toggle="pw-new" aria-label="Show password" aria-pressed="false" title="Show password"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-500 hover:text-[#000000]">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
             </div>
             <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold hover:opacity-90">Update Password</button>
           </form>
@@ -2030,6 +2095,7 @@
       </div>
     `;
     refreshIcons(main);
+    bindPasswordToggles(main);
 
     document.getElementById('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2086,6 +2152,7 @@
   // Bootstrap
   // --------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', async () => {
+    bindPasswordToggles(document);
     // Login form
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();

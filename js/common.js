@@ -5,7 +5,7 @@
  */
 (function () {
   const DATA = window.THINKWITHM_DATA;
-  const PATH_PREFIX = window.location.pathname.startsWith('/blog/') ? '/' : '';
+  const PATH_PREFIX = (window.location.pathname.startsWith('/insights/') || window.location.pathname.startsWith('/blog/')) ? '/' : '';
   let battiUidCounter = 0;
 
   function escapeHtml(value) {

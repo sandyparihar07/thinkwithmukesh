@@ -1,5 +1,5 @@
 /**
- * ThinkWithM — Server-Side SEO Injector for /blog/<slug> on Vercel
+ * ThinkWithM — Server-Side SEO Injector for /insights/<slug> on Vercel
  * Reads blog-post.html, queries Supabase Postgres, and injects dynamic
  * <title>, meta description/keywords, robots, canonical, OG tags, & JSON-LD.
  */
@@ -42,7 +42,7 @@ export default async function handler(req, res) {
       const seoDesc = post.seo_description || post.excerpt || '';
       const rawOg = post.og_image || post.featured_image || '';
       const ogAbs = rawOg && rawOg.startsWith('/') ? `${siteUrl}${rawOg}` : rawOg;
-      const canonical = post.canonical_url || `${siteUrl}/blog/${post.slug}`;
+      const canonical = post.canonical_url || `${siteUrl}/insights/${post.slug}`;
       const ldJson = {
         '@context': 'https://schema.org',
         '@type': 'BlogPosting',

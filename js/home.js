@@ -1130,11 +1130,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span class="text-neutral-500">${esc(art.read_time)}</span>
               </div>
               <h3 class="text-lg font-extrabold text-[#000000] leading-snug">
-                <a href="/blog/${encodeURIComponent(art.slug)}" class="hover:underline">${esc(art.title)}</a>
+                <a href="/insights/${encodeURIComponent(art.slug)}" class="hover:underline">${esc(art.title)}</a>
               </h3>
               <p class="text-sm text-neutral-600 leading-relaxed">${esc(art.excerpt)}</p>
             </div>
-            <a href="/blog/${encodeURIComponent(art.slug)}" class="mt-5 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#000000] hover:underline">
+            <a href="/insights/${encodeURIComponent(art.slug)}" class="mt-5 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#000000] hover:underline">
               <span>Read Key Takeaways</span>
               <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
             </a>

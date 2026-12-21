@@ -1,5 +1,5 @@
 /**
- * ThinkWithM — Blog Article Reader (/blog/<slug> & blog-post.html)
+ * ThinkWithM — Insights Article Reader (/insights/<slug> & blog-post.html)
  */
 document.addEventListener('DOMContentLoaded', async () => {
   const TWM = window.THINKWITHM;
@@ -11,7 +11,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const slug =
     window.__TWM_INITIAL_SLUG__ ||
     params.get('slug') ||
-    window.location.pathname.replace(/^\/blog\//, '').replace(/\/$/, '');
+    window.location.pathname.replace(/^\/(insights|blog)\//, '').replace(/\/$/, '');
 
   function formatDate(iso) {
     if (!iso) return '';
@@ -171,7 +171,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <div>
                       ${
                         r.featured_image
-                          ? `<a href="/blog/${encodeURIComponent(r.slug)}" class="block aspect-[16/9] overflow-hidden bg-neutral-200">
+                          ? `<a href="/insights/${encodeURIComponent(r.slug)}" class="block aspect-[16/9] overflow-hidden bg-neutral-200">
                               <img src="${esc(r.featured_image)}" alt="${esc(r.title)}" class="w-full h-full object-cover" />
                             </a>`
                           : ''
@@ -182,7 +182,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                           <span class="text-neutral-500">${esc(r.read_time)}</span>
                         </div>
                         <h3 class="font-extrabold text-base leading-snug">
-                          <a href="/blog/${encodeURIComponent(r.slug)}" class="hover:underline">${esc(r.title)}</a>
+                          <a href="/insights/${encodeURIComponent(r.slug)}" class="hover:underline">${esc(r.title)}</a>
                         </h3>
                         <p class="text-xs text-neutral-600 line-clamp-2">${esc(r.excerpt)}</p>
                       </div>

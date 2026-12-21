@@ -159,11 +159,19 @@ export function sendJson(res, payload, status = 200, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
+  if (!('Cache-Control' in extraHeaders)) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
   for (const [k, v] of Object.entries(extraHeaders)) {
     res.setHeader(k, v);
   }
   res.end(body);
+}
+
+export function sendJsonCached(res, payload, maxAge = 30, swr = 120) {
+  return sendJson(res, payload, 200, {
+    'Cache-Control': `public, max-age=10, s-maxage=${maxAge}, stale-while-revalidate=${swr}`,
+  });
 }
 
 export async function readRawBody(req) {
@@ -231,7 +239,16 @@ export async function ensureInitialAdmin(supabase) {
   });
 }
 
-export async function promoteScheduledPosts(supabase) {
+let lastPromoteCheckAt = 0;
+const PROMOTE_TTL_MS = 60_000;
+
+export async function promoteScheduledPosts(supabase, force = false) {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastPromoteCheckAt < PROMOTE_TTL_MS) {
+    return 0;
+  }
+  lastPromoteCheckAt = nowMs;
+
   const now = utcNowIso();
   const { data: due, error } = await supabase
     .from('posts')

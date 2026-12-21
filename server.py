@@ -5,8 +5,8 @@ Zero external dependencies (Python 3 stdlib + SQLite3).
 
 Routes:
   - Website pages:      /, /index.html, /about.html, /insights.html, ...
-  - Article reader:     /blog/<slug>  (injects SEO meta tags + JSON-LD server-side)
-  - CMS Admin backend:  /blog/twm-admin  (and /blog/twm-admin/)
+  - Article reader:     /insights/<slug>  (injects SEO meta tags + JSON-LD server-side)
+  - CMS Admin backend:  /insights/twm-admin  (and /insights/twm-admin/)
   - Public Read API:    /api/posts, /api/posts/<slug>, /api/categories, /api/tags, /api/settings/public
   - Admin Auth API:     /api/auth/login, /api/auth/logout, /api/auth/me
   - Admin CRUD API:     /api/admin/*
@@ -413,8 +413,18 @@ def init_db() -> None:
             conn.close()
 
 
-def promote_scheduled_posts(conn: sqlite3.Connection | None = None) -> int:
+_last_promote_at = 0.0
+_PROMOTE_TTL_SECS = 60.0
+
+
+def promote_scheduled_posts(conn: sqlite3.Connection | None = None, force: bool = False) -> int:
     """Auto-publish any scheduled posts whose scheduled_at timestamp has passed."""
+    global _last_promote_at
+    now_ts = time.monotonic()
+    if not force and (now_ts - _last_promote_at) < _PROMOTE_TTL_SECS:
+        return 0
+    _last_promote_at = now_ts
+
     now = utc_now_iso()
     owns_conn = conn is None
     if owns_conn:
@@ -624,17 +634,39 @@ class CMSHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_api_get(path, qs)
             return
 
-        # Redirect /blog/twm-admin -> /blog/twm-admin/ or serve directly so relative assets resolve properly
-        if path == "/blog/twm-admin":
+        # Clean /insights & /insights/ listing route
+        if path in ("/insights", "/insights/"):
+            insights_file = BASE_DIR / "insights.html"
+            if insights_file.is_file():
+                self.send_html(insights_file.read_text(encoding="utf-8"))
+                return
+
+        # Redirect /insights/twm-admin -> /insights/twm-admin/ so relative assets resolve properly
+        if path == "/insights/twm-admin":
             self.send_response(302)
-            self.send_header("Location", "/blog/twm-admin/")
+            self.send_header("Location", "/insights/twm-admin/")
             self.end_headers()
             return
 
-        if path in ("/blog/twm-admin/", "/blog/twm-admin/index.html"):
-            admin_file = BASE_DIR / "blog" / "twm-admin" / "index.html"
+        if path in ("/insights/twm-admin/", "/insights/twm-admin/index.html"):
+            admin_file = BASE_DIR / "insights" / "twm-admin" / "index.html"
             if admin_file.is_file():
                 self.send_html(admin_file.read_text(encoding="utf-8"))
+                return
+
+        # Legacy 301 redirects from /blog/* -> /insights/*
+        if path in ("/blog/twm-admin", "/blog/twm-admin/", "/blog/twm-admin/index.html"):
+            self.send_response(301)
+            self.send_header("Location", "/insights/twm-admin/")
+            self.end_headers()
+            return
+
+        if path.startswith("/blog/"):
+            slug = path[len("/blog/"):].strip("/")
+            if slug and "/" not in slug:
+                self.send_response(301)
+                self.send_header("Location", f"/insights/{urllib.parse.quote(slug)}")
+                self.end_headers()
                 return
 
         # Serve uploaded media strictly from uploads/
@@ -654,9 +686,9 @@ class CMSHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json({"error": "Media file not found"}, status=404)
             return
 
-        # Dynamic SEO-friendly blog article route: /blog/<slug>
-        if path.startswith("/blog/") and not path.startswith("/blog/twm-admin/"):
-            slug = path[len("/blog/"):].strip("/")
+        # Dynamic SEO-friendly insights article route: /insights/<slug>
+        if path.startswith("/insights/") and not path.startswith("/insights/twm-admin/"):
+            slug = path[len("/insights/"):].strip("/")
             if slug and "/" not in slug and not (BASE_DIR / path.lstrip("/")).is_file():
                 self.serve_blog_post_page(slug)
                 return
@@ -734,7 +766,7 @@ class CMSHandler(http.server.SimpleHTTPRequestHandler):
                 og_img_abs = f"{site_url}{og_img}"
             else:
                 og_img_abs = og_img
-            canonical = post["canonical_url"] or f"{site_url}/blog/{post['slug']}"
+            canonical = post["canonical_url"] or f"{site_url}/insights/{post['slug']}"
             ld_json = {
                 "@context": "https://schema.org",
                 "@type": "BlogPosting",
@@ -1828,7 +1860,7 @@ def main() -> None:
 
     server = http.server.ThreadingHTTPServer((host, port), CMSHandler)
     print(f"ThinkWithM CMS Server running at http://{host}:{port}/")
-    print(f"Blog Admin CMS URL: http://{host}:{port}/blog/twm-admin")
+    print(f"Blog Admin CMS URL: http://{host}:{port}/insights/twm-admin")
     print(f"Database: {DB_PATH}")
     try:
         server.serve_forever()

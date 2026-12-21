@@ -28,6 +28,7 @@ import {
   readJsonBody,
   sanitizeRichHtml,
   sendJson,
+  sendJsonCached,
   slugify,
   stripHtml,
   uniqueSlug,
@@ -217,16 +218,16 @@ export default async function handler(req, res) {
     }
 
     // ------------------------------------------------------------------
-    // PUBLIC READ ROUTES (Published posts only)
+    // PUBLIC READ ROUTES (Published posts only, edge-cached)
     // ------------------------------------------------------------------
     if (path === '/api/settings/public' && method === 'GET') {
       const st = await getSettingsMap(supabase);
-      return sendJson(res, {
+      return sendJsonCached(res, {
         blog_title: st.blog_title || "Knowledge Hub & Batti Sir's Gyaan",
         blog_tagline: st.blog_tagline || 'Practical Marketing Wisdom & Guides',
         posts_per_page: Number(st.posts_per_page || 6),
         default_author: st.default_author || 'Mukesh Singh Chouhan',
-      });
+      }, 60, 300);
     }
 
     if (path === '/api/categories' && method === 'GET') {
@@ -238,9 +239,9 @@ export default async function handler(req, res) {
       for (const p of pubPosts || []) {
         if (p.category_id) counts[p.category_id] = (counts[p.category_id] || 0) + 1;
       }
-      return sendJson(res, {
+      return sendJsonCached(res, {
         categories: (cats || []).map((c) => ({ ...c, post_count: counts[c.id] || 0 })),
-      });
+      }, 30, 120);
     }
 
     if (path === '/api/tags' && method === 'GET') {
@@ -254,7 +255,7 @@ export default async function handler(req, res) {
       const tags = Object.entries(counts)
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-      return sendJson(res, { tags });
+      return sendJsonCached(res, { tags }, 30, 120);
     }
 
     if (path === '/api/posts' && method === 'GET') {
@@ -315,7 +316,7 @@ export default async function handler(req, res) {
 
       const total = count || 0;
       const totalPages = Math.max(1, Math.ceil(total / limit));
-      return sendJson(res, {
+      return sendJsonCached(res, {
         posts: (rows || []).map((r) => formatPost(r, false)),
         pagination: {
           page: Math.min(page, totalPages),
@@ -325,7 +326,7 @@ export default async function handler(req, res) {
           has_prev: page > 1,
           has_next: page < totalPages,
         },
-      });
+      }, 30, 120);
     }
 
     if (path.startsWith('/api/posts/') && method === 'GET') {

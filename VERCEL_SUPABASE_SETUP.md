@@ -36,11 +36,11 @@ Go to **Project Settings → Environment Variables** and add these for **Product
 1. Click **Deploy** (or **Redeploy** after adding env vars).
 2. Open:
    - `https://your-domain/index.html` — Homepage with live Knowledge Hub feed
-   - `https://your-domain/insights.html` — Paginated Blog listing & filters
-   - `https://your-domain/blog/<slug>` — SEO-rendered Article Reader page
-   - `https://your-domain/blog/twm-admin` — Blog CMS Admin Studio
+   - `https://your-domain/insights` (or `/insights.html`) — Paginated Blog listing & filters
+   - `https://your-domain/insights/<slug>` — SEO-rendered Article Reader page
+   - `https://your-domain/insights/twm-admin` — Blog CMS Admin Studio
 3. Sign in with `TWM_ADMIN_USER` / `TWM_ADMIN_PASS`. The admin user is created securely in Supabase `users` (PBKDF2-SHA256 hash) on your first login.
-4. *(Optional)* If you created posts locally in SQLite, run **Export JSON Backup** from your local `/blog/twm-admin → Settings & Backup`, then **Import JSON Backup** on your Vercel `/blog/twm-admin`.
+4. *(Optional)* If you created posts locally in SQLite, run **Export JSON Backup** from your local `/insights/twm-admin → Settings & Backup`, then **Import JSON Backup** on your Vercel `/insights/twm-admin`.
 
 ## Notes
 - **Scheduled Posts:** Automatically promoted on **every** API/page read as soon as `scheduled_at` passes, plus a daily Vercel Cron (`/api/cron/publish`). (On Vercel Pro you can change `"schedule": "0 0 * * *"` in `vercel.json` to `"*/15 * * * *"`.)

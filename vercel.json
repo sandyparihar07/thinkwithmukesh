@@ -14,12 +14,19 @@
       "maxDuration": 15
     }
   },
+  "redirects": [
+    { "source": "/blog/twm-admin", "destination": "/insights/twm-admin/", "permanent": true },
+    { "source": "/blog/twm-admin/", "destination": "/insights/twm-admin/", "permanent": true },
+    { "source": "/blog/:slug", "destination": "/insights/:slug", "permanent": true }
+  ],
   "rewrites": [
     { "source": "/api/cron/publish", "destination": "/api/cron/publish.js" },
     { "source": "/api/:path*", "destination": "/api/index.js?__path=/api/:path*" },
-    { "source": "/blog/twm-admin", "destination": "/blog/twm-admin/index.html" },
-    { "source": "/blog/twm-admin/", "destination": "/blog/twm-admin/index.html" },
-    { "source": "/blog/:slug", "destination": "/api/blog-page.js?slug=:slug" }
+    { "source": "/insights", "destination": "/insights.html" },
+    { "source": "/insights/", "destination": "/insights.html" },
+    { "source": "/insights/twm-admin", "destination": "/insights/twm-admin/index.html" },
+    { "source": "/insights/twm-admin/", "destination": "/insights/twm-admin/index.html" },
+    { "source": "/insights/:slug", "destination": "/api/blog-page.js?slug=:slug" }
   ],
   "crons": [
     {
@@ -29,7 +36,7 @@
   ],
   "headers": [
     {
-      "source": "/blog/twm-admin(.*)",
+      "source": "/insights/twm-admin(.*)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "X-Frame-Options", "value": "DENY" },

@@ -16,7 +16,7 @@ export default async function handler(req, res) {
 
   try {
     const supabase = getSupabase();
-    const promoted = await promoteScheduledPosts(supabase);
+    const promoted = await promoteScheduledPosts(supabase, true);
     return sendJson(res, { ok: true, promoted, checked_at: utcNowIso() });
   } catch (err) {
     return sendJson(res, { error: err.message || 'Cron failed' }, 500);
