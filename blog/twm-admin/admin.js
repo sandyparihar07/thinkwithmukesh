@@ -1,0 +1,2152 @@
+/**
+ * ThinkWithM Blog CMS Admin Studio (/blog/twm-admin)
+ * Full CRUD: Dashboard, All Posts (Draft / Scheduled / Published),
+ * Rich Text Editor (Quill v2 + HTML source toggle), URL slug, Categories,
+ * Tags, Takeaways, Featured Image upload/picker, SEO + SERP preview,
+ * Media Library, Settings, JSON Backup/Restore, Password Change.
+ */
+(function () {
+  const state = {
+    user: null,
+    view: 'dashboard',
+    postFilters: { status: 'all', category: 'all', tag: '', q: '', sort: 'updated', page: 1, limit: 10 },
+    selectedPostIds: new Set(),
+    categories: [],
+    allTags: [],
+    editingPostId: null,
+    editorQuill: null,
+    editorHtmlMode: false,
+    editorSlugTouched: false,
+    editorTags: [],
+    editorTakeaways: [],
+    editorFeaturedImage: '',
+    editorOgImage: '',
+    counts: { all: 0, published: 0, scheduled: 0, draft: 0 },
+  };
+
+  // --------------------------------------------------------------------------
+  // Utilities
+  // --------------------------------------------------------------------------
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function slugify(text) {
+    return String(text || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/[\s_-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  function refreshIcons(root) {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons(root ? { attrs: {}, root } : undefined);
+    }
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
+  function formatShortDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function isoToLocalInput(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function localInputToIso(val) {
+    if (!val) return null;
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toISOString();
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB'];
+    const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
+    return `${(bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1)} ${sizes[i]}`;
+  }
+
+  function toast(message, type = 'success') {
+    const container = document.getElementById('cms-toasts');
+    const el = document.createElement('div');
+    const styles =
+      type === 'error'
+        ? 'bg-red-600 text-white border-red-700'
+        : type === 'info'
+          ? 'bg-[#000000] text-[#FFCC00] border-[#FFCC00]'
+          : 'bg-[#000000] text-white border-[#FFCC00]';
+    const icon = type === 'error' ? 'alert-circle' : type === 'info' ? 'info' : 'check-circle-2';
+    el.className = `flex items-center gap-2.5 px-4 py-3 rounded-xl border-2 shadow-xl text-xs font-bold transition-all ${styles}`;
+    el.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4 shrink-0 ${type === 'error' ? '' : 'text-[#FFCC00]'}"></i><span>${esc(message)}</span>`;
+    container.appendChild(el);
+    refreshIcons(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 250);
+    }, 3400);
+  }
+
+  async function api(url, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    let body = opts.body;
+    if (body && !(body instanceof FormData) && typeof body !== 'string') {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts, { headers, body }));
+    if (res.status === 401 && !url.includes('/api/auth/')) {
+      showLogin();
+      throw new Error('Session expired. Please sign in again.');
+    }
+    const contentType = res.headers.get('Content-Type') || '';
+    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    if (!res.ok) {
+      throw new Error((data && data.error) || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  function statusBadge(status) {
+    if (status === 'published') {
+      return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>Published</span>';
+    }
+    if (status === 'scheduled') {
+      return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Scheduled</span>';
+    }
+    return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-200 text-neutral-800 text-[11px] font-extrabold"><span class="w-1.5 h-1.5 rounded-full bg-neutral-500"></span>Draft</span>';
+  }
+
+  function openModal(html) {
+    const root = document.getElementById('cms-modal-root');
+    root.innerHTML = html;
+    refreshIcons(root);
+    const backdrop = root.firstElementChild;
+    backdrop?.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+    root.querySelectorAll('[data-modal-close]').forEach((btn) => btn.addEventListener('click', closeModal));
+  }
+
+  function closeModal() {
+    document.getElementById('cms-modal-root').innerHTML = '';
+  }
+
+  function confirmDialog({ title, message, confirmText = 'Confirm', danger = false }) {
+    return new Promise((resolve) => {
+      openModal(`
+        <div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div class="bg-white rounded-2xl border-2 border-[#000000] shadow-2xl max-w-md w-full p-6 space-y-4">
+            <h3 class="font-display font-extrabold text-lg text-[#000000]">${esc(title)}</h3>
+            <p class="text-sm text-neutral-700 leading-relaxed">${esc(message)}</p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+              <button type="button" id="dlg-cancel" class="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100">Cancel</button>
+              <button type="button" id="dlg-confirm" class="px-4 py-2 rounded-xl text-xs font-extrabold ${danger ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-[#FFCC00] text-[#000000] hover:brightness-95'}">${esc(confirmText)}</button>
+            </div>
+          </div>
+        </div>
+      `);
+      document.getElementById('dlg-cancel')?.addEventListener('click', () => { closeModal(); resolve(false); });
+      document.getElementById('dlg-confirm')?.addEventListener('click', () => { closeModal(); resolve(true); });
+    });
+  }
+
+  async function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Failed to read file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadImageFile(file, altText = '') {
+    const data_base64 = await fileToBase64(file);
+    const res = await api('/api/admin/media', {
+      method: 'POST',
+      body: { filename: file.name, mime_type: file.type, data_base64, alt_text: altText },
+    });
+    return res.media;
+  }
+
+  async function syncMeta() {
+    try {
+      const [catsRes, tagsRes, postsMeta] = await Promise.all([
+        api('/api/admin/categories'),
+        api('/api/admin/tags'),
+        api('/api/admin/posts?page=1&limit=1'),
+      ]);
+      state.categories = catsRes.categories || [];
+      state.allTags = tagsRes.tags || [];
+      state.counts = postsMeta.counts || { all: 0, published: 0, scheduled: 0, draft: 0 };
+      document.getElementById('nav-count-all').textContent = state.counts.all;
+      document.getElementById('nav-count-scheduled').textContent = state.counts.scheduled;
+      document.getElementById('nav-count-draft').textContent = state.counts.draft;
+      document.getElementById('nav-count-published').textContent = state.counts.published;
+    } catch {}
+  }
+
+  // --------------------------------------------------------------------------
+  // Auth Shell
+  // --------------------------------------------------------------------------
+  function showLogin() {
+    document.getElementById('cms-loading').classList.add('hidden');
+    document.getElementById('cms-app').classList.add('hidden');
+    document.getElementById('cms-login-view').classList.remove('hidden');
+    refreshIcons(document.getElementById('cms-login-view'));
+  }
+
+  function showApp(user) {
+    state.user = user;
+    document.getElementById('sidebar-username').textContent = user.username || 'admin';
+    document.getElementById('cms-loading').classList.add('hidden');
+    document.getElementById('cms-login-view').classList.add('hidden');
+    document.getElementById('cms-app').classList.remove('hidden');
+    refreshIcons(document.getElementById('cms-app'));
+  }
+
+  function updateSidebarActive(view, statusFilter) {
+    document.querySelectorAll('.twm-nav-item').forEach((btn) => {
+      const bv = btn.getAttribute('data-view');
+      const bs = btn.getAttribute('data-filter-status') || '';
+      const active =
+        (view === 'posts' && bv === 'posts' && ((statusFilter === 'all' && !bs) || statusFilter === bs)) ||
+        (view !== 'posts' && bv === view && !bs);
+      btn.classList.toggle('active', active);
+      btn.classList.toggle('text-neutral-300', !active);
+    });
+  }
+
+  function setTopbar(title, actionsHtml = '') {
+    document.getElementById('topbar-title').textContent = title;
+    const act = document.getElementById('topbar-actions');
+    act.innerHTML = actionsHtml;
+    refreshIcons(act);
+  }
+
+  function closeMobileSidebar() {
+    document.getElementById('cms-sidebar').classList.add('-translate-x-full');
+    document.getElementById('sidebar-backdrop').classList.add('hidden');
+  }
+
+  async function navigate(view, opts = {}) {
+    closeMobileSidebar();
+    state.view = view;
+    if (view === 'posts') {
+      if (opts.status !== undefined) state.postFilters.status = opts.status;
+      if (opts.tag !== undefined) state.postFilters.tag = opts.tag;
+      if (opts.category !== undefined) state.postFilters.category = opts.category;
+      if (opts.page !== undefined) state.postFilters.page = opts.page;
+      state.selectedPostIds.clear();
+    }
+    updateSidebarActive(view, state.postFilters.status);
+    await syncMeta();
+
+    if (view === 'dashboard') await renderDashboard();
+    else if (view === 'posts') await renderPosts();
+    else if (view === 'editor') await renderEditor(opts.postId ?? null);
+    else if (view === 'categories') await renderCategories();
+    else if (view === 'tags') await renderTags();
+    else if (view === 'media') await renderMediaLibrary();
+    else if (view === 'settings') await renderSettings();
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. DASHBOARD VIEW
+  // --------------------------------------------------------------------------
+  async function renderDashboard() {
+    setTopbar(
+      'Dashboard',
+      `<button type="button" id="tb-new-post" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 transition inline-flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-4 h-4"></i><span>New Post</span>
+      </button>`
+    );
+    document.getElementById('tb-new-post')?.addEventListener('click', () => navigate('editor', { postId: null }));
+
+    const main = document.getElementById('cms-main');
+    const data = await api('/api/admin/dashboard');
+    const s = data.stats;
+    const maxCat = Math.max(1, ...data.by_category.map((c) => c.count));
+
+    main.innerHTML = `
+      <div class="space-y-6">
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-1.5">
+            <div class="text-xs font-bold uppercase text-neutral-500 flex items-center justify-between">
+              <span>Total Posts</span><i data-lucide="file-text" class="w-4 h-4 text-neutral-400"></i>
+            </div>
+            <div class="font-display text-3xl font-extrabold">${s.total_posts}</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-1.5 cursor-pointer hover:border-[#000000] transition" data-kpi-status="published">
+            <div class="text-xs font-bold uppercase text-emerald-700 flex items-center justify-between">
+              <span>Published</span><i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+            </div>
+            <div class="font-display text-3xl font-extrabold text-emerald-700">${s.published}</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-1.5 cursor-pointer hover:border-[#000000] transition" data-kpi-status="scheduled">
+            <div class="text-xs font-bold uppercase text-amber-700 flex items-center justify-between">
+              <span>Scheduled</span><i data-lucide="calendar-clock" class="w-4 h-4 text-amber-600"></i>
+            </div>
+            <div class="font-display text-3xl font-extrabold text-amber-700">${s.scheduled}</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-1.5 cursor-pointer hover:border-[#000000] transition" data-kpi-status="draft">
+            <div class="text-xs font-bold uppercase text-neutral-600 flex items-center justify-between">
+              <span>Drafts</span><i data-lucide="file-edit" class="w-4 h-4 text-neutral-500"></i>
+            </div>
+            <div class="font-display text-3xl font-extrabold">${s.drafts}</div>
+          </div>
+          <div class="bg-[#000000] text-white rounded-2xl border border-[#000000] p-5 space-y-1.5">
+            <div class="text-xs font-bold uppercase text-[#FFCC00] flex items-center justify-between">
+              <span>Total Views</span><i data-lucide="eye" class="w-4 h-4 text-[#FFCC00]"></i>
+            </div>
+            <div class="font-display text-3xl font-extrabold text-[#FFCC00]">${Number(s.total_views).toLocaleString()}</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-1.5">
+            <div class="text-xs font-bold uppercase text-neutral-500 flex items-center justify-between">
+              <span>Media Files</span><i data-lucide="image" class="w-4 h-4 text-neutral-400"></i>
+            </div>
+            <div class="font-display text-3xl font-extrabold">${s.media}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Upcoming Scheduled Queue -->
+          <div class="lg:col-span-7 bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display font-extrabold text-base flex items-center gap-2">
+                <i data-lucide="calendar-clock" class="w-5 h-5 text-amber-600"></i>
+                Upcoming Scheduled Posts
+              </h3>
+              <button type="button" data-goto-status="scheduled" class="text-xs font-bold underline">View all</button>
+            </div>
+            ${
+              data.upcoming_scheduled.length
+                ? `<div class="divide-y divide-neutral-100">
+                    ${data.upcoming_scheduled
+                      .map(
+                        (p) => `
+                      <div class="py-3 flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                          <div class="font-bold text-sm truncate">${esc(p.title)}</div>
+                          <div class="text-xs text-amber-700 font-semibold mt-0.5">
+                            Scheduled for ${esc(formatDate(p.scheduled_at))} • ${esc(p.category_name)}
+                          </div>
+                        </div>
+                        <button type="button" data-edit-post="${p.id}" class="px-3 py-1.5 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-xs font-bold shrink-0">Edit</button>
+                      </div>`
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="rounded-xl bg-[#F7F7F7] border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600 space-y-2">
+                    <p>No scheduled posts queued right now.</p>
+                    <button type="button" id="dash-schedule-cta" class="px-3.5 py-2 rounded-lg bg-[#000000] text-[#FFCC00] font-bold">Schedule a Post</button>
+                  </div>`
+            }
+          </div>
+
+          <!-- Posts by Category -->
+          <div class="lg:col-span-5 bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display font-extrabold text-base flex items-center gap-2">
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                Posts by Category
+              </h3>
+              <button type="button" id="dash-manage-cats" class="text-xs font-bold underline">Manage</button>
+            </div>
+            <div class="space-y-3">
+              ${data.by_category
+                .map(
+                  (c) => `
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-xs font-bold">
+                    <span>${esc(c.name)}</span>
+                    <span class="text-neutral-500">${c.count}</span>
+                  </div>
+                  <div class="h-2.5 rounded-full bg-neutral-100 overflow-hidden">
+                    <div class="h-full bg-[#FFCC00] rounded-full" style="width:${Math.round((c.count / maxCat) * 100)}%"></div>
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Posts -->
+        <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <div class="px-6 py-4 border-b border-neutral-200 flex items-center justify-between">
+            <h3 class="font-display font-extrabold text-base">Recently Updated Posts</h3>
+            <button type="button" data-goto-status="all" class="text-xs font-bold underline">Open All Posts</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-[#F7F7F7] text-[11px] uppercase tracking-wider text-neutral-500">
+                <tr>
+                  <th class="px-6 py-3 font-extrabold">Title</th>
+                  <th class="px-4 py-3 font-extrabold">Category</th>
+                  <th class="px-4 py-3 font-extrabold">Status</th>
+                  <th class="px-4 py-3 font-extrabold">Views</th>
+                  <th class="px-4 py-3 font-extrabold">Updated</th>
+                  <th class="px-6 py-3 text-right font-extrabold">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100">
+                ${data.recent_posts
+                  .map(
+                    (p) => `
+                  <tr class="hover:bg-neutral-50">
+                    <td class="px-6 py-3.5 font-bold max-w-xs truncate">${esc(p.title)}</td>
+                    <td class="px-4 py-3.5 text-xs font-semibold text-neutral-700">${esc(p.category_name)}</td>
+                    <td class="px-4 py-3.5">${statusBadge(p.status)}</td>
+                    <td class="px-4 py-3.5 text-xs font-bold">${p.views}</td>
+                    <td class="px-4 py-3.5 text-xs text-neutral-500">${esc(formatShortDate(p.updated_at))}</td>
+                    <td class="px-6 py-3.5 text-right whitespace-nowrap space-x-1">
+                      <button type="button" data-edit-post="${p.id}" class="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-xs font-bold">Edit</button>
+                      ${
+                        p.status === 'published'
+                          ? `<a href="/blog/${encodeURIComponent(p.slug)}" target="_blank" class="inline-block px-2.5 py-1 rounded-lg bg-[#000000] text-white text-xs font-bold hover:opacity-90">View</a>`
+                          : ''
+                      }
+                    </td>
+                  </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    main.querySelectorAll('[data-kpi-status],[data-goto-status]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const st = el.getAttribute('data-kpi-status') || el.getAttribute('data-goto-status');
+        navigate('posts', { status: st, page: 1, tag: '' });
+      });
+    });
+    main.querySelectorAll('[data-edit-post]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate('editor', { postId: Number(btn.getAttribute('data-edit-post')) }));
+    });
+    main.querySelector('#dash-schedule-cta')?.addEventListener('click', () => navigate('editor', { postId: null }));
+    main.querySelector('#dash-manage-cats')?.addEventListener('click', () => navigate('categories'));
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. ALL POSTS VIEW (with Status Tabs, Filters, Bulk Actions & Pagination)
+  // --------------------------------------------------------------------------
+  async function renderPosts() {
+    const f = state.postFilters;
+    const statusLabel =
+      f.status === 'scheduled' ? 'Scheduled Posts' : f.status === 'draft' ? 'Draft Posts' : f.status === 'published' ? 'Published Posts' : 'All Posts';
+    setTopbar(
+      statusLabel,
+      `<button type="button" id="tb-new-post" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 transition inline-flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-4 h-4"></i><span>New Post</span>
+      </button>`
+    );
+    document.getElementById('tb-new-post')?.addEventListener('click', () => navigate('editor', { postId: null }));
+
+    const qs = new URLSearchParams({
+      page: String(f.page),
+      limit: String(f.limit),
+      status: f.status,
+      category: f.category,
+      sort: f.sort,
+    });
+    if (f.q) qs.set('q', f.q);
+    if (f.tag) qs.set('tag', f.tag);
+
+    const data = await api(`/api/admin/posts?${qs.toString()}`);
+    state.counts = data.counts;
+    const posts = data.posts;
+    const pag = data.pagination;
+
+    const main = document.getElementById('cms-main');
+    const tabCls = (st) =>
+      `px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
+        f.status === st ? 'bg-[#000000] text-[#FFCC00]' : 'bg-white text-neutral-700 border border-neutral-200 hover:border-[#000000]'
+      }`;
+
+    main.innerHTML = `
+      <div class="space-y-5">
+        <!-- Tabs + Filters -->
+        <div class="bg-white rounded-2xl border border-neutral-200 p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-tab-status="all" class="${tabCls('all')}">All (${data.counts.all})</button>
+              <button type="button" data-tab-status="published" class="${tabCls('published')}">Published (${data.counts.published})</button>
+              <button type="button" data-tab-status="scheduled" class="${tabCls('scheduled')}">Scheduled (${data.counts.scheduled})</button>
+              <button type="button" data-tab-status="draft" class="${tabCls('draft')}">Drafts (${data.counts.draft})</button>
+            </div>
+            ${
+              f.tag
+                ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFCC00] text-[#000000] text-xs font-extrabold">
+                    Tag: ${esc(f.tag)}
+                    <button type="button" id="clear-tag-filter" aria-label="Clear tag filter"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                  </span>`
+                : ''
+            }
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div class="md:col-span-5 relative">
+              <i data-lucide="search" class="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="posts-search" type="search" value="${esc(f.q)}" placeholder="Search by title, slug, or tag…"
+                class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000] focus:ring-2 focus:ring-[#FFCC00]" />
+            </div>
+            <div class="md:col-span-3">
+              <select id="posts-category" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm bg-white focus:outline-none focus:border-[#000000]">
+                <option value="all">All Categories</option>
+                ${state.categories
+                  .map(
+                    (c) => `<option value="${esc(c.slug)}" ${f.category === c.slug ? 'selected' : ''}>${esc(c.name)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <select id="posts-sort" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm bg-white focus:outline-none focus:border-[#000000]">
+                <option value="updated" ${f.sort === 'updated' ? 'selected' : ''}>Recently Updated</option>
+                <option value="newest" ${f.sort === 'newest' ? 'selected' : ''}>Newest Date</option>
+                <option value="scheduled" ${f.sort === 'scheduled' ? 'selected' : ''}>Schedule Soonest</option>
+                <option value="views" ${f.sort === 'views' ? 'selected' : ''}>Most Viewed</option>
+                <option value="title" ${f.sort === 'title' ? 'selected' : ''}>Title A–Z</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <button type="button" id="posts-apply-search" class="w-full py-2.5 rounded-xl bg-[#000000] text-[#FFCC00] text-sm font-extrabold hover:opacity-90">
+                Apply
+              </button>
+            </div>
+          </div>
+
+          <!-- Bulk Actions Bar -->
+          <div id="bulk-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#FFCC00]/25 border border-[#FFCC00]">
+            <span class="text-xs font-extrabold"><span id="bulk-count">0</span> post(s) selected</span>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-bulk="publish" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Publish Selected</button>
+              <button type="button" data-bulk="draft" class="px-3 py-1.5 rounded-lg bg-neutral-800 text-white text-xs font-bold">Move to Draft</button>
+              <button type="button" data-bulk="delete" class="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold">Delete Selected</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Posts Table -->
+        <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-[#F7F7F7] text-[11px] uppercase tracking-wider text-neutral-500 border-b border-neutral-200">
+                <tr>
+                  <th class="px-4 py-3 w-10"><input type="checkbox" id="check-all-posts" class="accent-[#000000] w-4 h-4" /></th>
+                  <th class="px-4 py-3 font-extrabold">Post</th>
+                  <th class="px-4 py-3 font-extrabold">Category</th>
+                  <th class="px-4 py-3 font-extrabold">Status &amp; Date</th>
+                  <th class="px-4 py-3 font-extrabold">Views</th>
+                  <th class="px-4 py-3 font-extrabold text-center">Featured</th>
+                  <th class="px-5 py-3 text-right font-extrabold">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100">
+                ${
+                  posts.length
+                    ? posts
+                        .map(
+                          (p) => `
+                        <tr class="hover:bg-neutral-50 align-middle">
+                          <td class="px-4 py-3.5"><input type="checkbox" data-check-post="${p.id}" class="accent-[#000000] w-4 h-4" /></td>
+                          <td class="px-4 py-3.5">
+                            <div class="flex items-center gap-3 min-w-[260px]">
+                              ${
+                                p.featured_image
+                                  ? `<img src="${esc(p.featured_image)}" alt="" class="w-12 h-12 rounded-lg object-cover border border-neutral-200 shrink-0" />`
+                                  : `<div class="w-12 h-12 rounded-lg bg-[#F7F7F7] border border-neutral-200 flex items-center justify-center text-neutral-400 shrink-0"><i data-lucide="file-text" class="w-5 h-5"></i></div>`
+                              }
+                              <div class="min-w-0">
+                                <button type="button" data-edit-post="${p.id}" class="font-extrabold text-[#000000] hover:underline text-left line-clamp-2">${esc(p.title)}</button>
+                                <div class="text-[11px] font-mono text-neutral-500 truncate">/blog/${esc(p.slug)}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td class="px-4 py-3.5">
+                            <span class="px-2.5 py-1 rounded-md bg-[#F7F7F7] border border-neutral-200 text-[11px] font-bold whitespace-nowrap">${esc(p.category_name)}</span>
+                          </td>
+                          <td class="px-4 py-3.5 whitespace-nowrap">
+                            ${statusBadge(p.status)}
+                            <div class="text-[11px] text-neutral-500 mt-1">
+                              ${
+                                p.status === 'scheduled'
+                                  ? `Go live: ${esc(formatDate(p.scheduled_at))}`
+                                  : p.status === 'published'
+                                    ? `Published: ${esc(formatShortDate(p.published_at))}`
+                                    : `Edited: ${esc(formatShortDate(p.updated_at))}`
+                              }
+                            </div>
+                          </td>
+                          <td class="px-4 py-3.5 text-xs font-bold">${p.views}</td>
+                          <td class="px-4 py-3.5 text-center">
+                            <button type="button" data-toggle-featured="${p.id}" data-cur="${p.is_featured ? '1' : '0'}" title="Toggle Featured"
+                              class="p-1.5 rounded-lg hover:bg-neutral-100">
+                              <i data-lucide="star" class="w-4 h-4 ${p.is_featured ? 'fill-[#FFCC00] text-[#000000]' : 'text-neutral-300'}"></i>
+                            </button>
+                          </td>
+                          <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                              <button type="button" data-edit-post="${p.id}" title="Edit" class="p-2 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] transition"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                              ${
+                                p.status === 'published'
+                                  ? `<a href="/blog/${encodeURIComponent(p.slug)}" target="_blank" title="View Live" class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] hover:opacity-90 transition"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>`
+                                  : ''
+                              }
+                              <button type="button" data-dup-post="${p.id}" title="Duplicate as Draft" class="p-2 rounded-lg bg-neutral-100 hover:bg-neutral-200 transition"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+                              <button type="button" data-del-post="${p.id}" data-del-title="${esc(p.title)}" title="Delete" class="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-600 hover:text-white transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                            </div>
+                          </td>
+                        </tr>`
+                        )
+                        .join('')
+                    : `<tr><td colspan="7" class="px-6 py-12 text-center text-sm text-neutral-500">No blog posts match your filters yet.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Pagination -->
+          <div class="px-5 py-4 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-3 bg-[#FAFAFA]">
+            <div class="text-xs font-semibold text-neutral-600">
+              Showing page <strong>${pag.page}</strong> of <strong>${pag.total_pages}</strong> (${pag.total} total)
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-page-num="${pag.page - 1}" ${pag.has_prev ? '' : 'disabled'}
+                class="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-bold bg-white hover:bg-neutral-100 disabled:opacity-40 disabled:cursor-not-allowed">Prev</button>
+              ${Array.from({ length: pag.total_pages }, (_, i) => i + 1)
+                .map(
+                  (n) => `<button type="button" data-page-num="${n}" class="px-3 py-1.5 rounded-lg text-xs font-extrabold ${
+                    n === pag.page ? 'bg-[#000000] text-[#FFCC00]' : 'bg-white border border-neutral-300 hover:bg-neutral-100'
+                  }">${n}</button>`
+                )
+                .join('')}
+              <button type="button" data-page-num="${pag.page + 1}" ${pag.has_next ? '' : 'disabled'}
+                class="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-bold bg-white hover:bg-neutral-100 disabled:opacity-40 disabled:cursor-not-allowed">Next</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    const updateBulkBar = () => {
+      const bar = document.getElementById('bulk-bar');
+      const countEl = document.getElementById('bulk-count');
+      countEl.textContent = state.selectedPostIds.size;
+      bar.classList.toggle('hidden', state.selectedPostIds.size === 0);
+    };
+
+    main.querySelectorAll('[data-tab-status]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate('posts', { status: btn.getAttribute('data-tab-status'), page: 1 }));
+    });
+    document.getElementById('clear-tag-filter')?.addEventListener('click', () => navigate('posts', { tag: '', page: 1 }));
+    const applyFilters = () => {
+      f.q = document.getElementById('posts-search').value.trim();
+      f.category = document.getElementById('posts-category').value;
+      f.sort = document.getElementById('posts-sort').value;
+      f.page = 1;
+      renderPosts();
+    };
+    document.getElementById('posts-apply-search')?.addEventListener('click', applyFilters);
+    document.getElementById('posts-search')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') applyFilters();
+    });
+    document.getElementById('posts-category')?.addEventListener('change', applyFilters);
+    document.getElementById('posts-sort')?.addEventListener('change', applyFilters);
+
+    document.getElementById('check-all-posts')?.addEventListener('change', (e) => {
+      state.selectedPostIds.clear();
+      main.querySelectorAll('[data-check-post]').forEach((cb) => {
+        cb.checked = e.target.checked;
+        if (cb.checked) state.selectedPostIds.add(Number(cb.getAttribute('data-check-post')));
+      });
+      updateBulkBar();
+    });
+    main.querySelectorAll('[data-check-post]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = Number(cb.getAttribute('data-check-post'));
+        if (cb.checked) state.selectedPostIds.add(id);
+        else state.selectedPostIds.delete(id);
+        updateBulkBar();
+      });
+    });
+
+    main.querySelectorAll('[data-bulk]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const action = btn.getAttribute('data-bulk');
+        const ids = Array.from(state.selectedPostIds);
+        if (!ids.length) return;
+        if (action === 'delete') {
+          const ok = await confirmDialog({
+            title: 'Delete selected posts?',
+            message: `This will permanently delete ${ids.length} selected blog post(s).`,
+            confirmText: 'Delete Permanently',
+            danger: true,
+          });
+          if (!ok) return;
+        }
+        try {
+          await api('/api/admin/posts/bulk', { method: 'POST', body: { action, ids } });
+          toast(`Updated ${ids.length} post(s).`);
+          state.selectedPostIds.clear();
+          await syncMeta();
+          await renderPosts();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+
+    main.querySelectorAll('[data-edit-post]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate('editor', { postId: Number(btn.getAttribute('data-edit-post')) }));
+    });
+    main.querySelectorAll('[data-toggle-featured]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-toggle-featured'));
+        const cur = btn.getAttribute('data-cur') === '1';
+        try {
+          await api(`/api/admin/posts/${id}`, { method: 'PATCH', body: { is_featured: !cur } });
+          toast(!cur ? 'Marked as featured.' : 'Removed from featured.');
+          await renderPosts();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+    main.querySelectorAll('[data-dup-post]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await api(`/api/admin/posts/${btn.getAttribute('data-dup-post')}/duplicate`, { method: 'POST' });
+          toast('Post duplicated as draft.');
+          await syncMeta();
+          navigate('editor', { postId: res.post.id });
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+    main.querySelectorAll('[data-del-post]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete blog post?',
+          message: `Permanently delete "${btn.getAttribute('data-del-title')}"?`,
+          confirmText: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/posts/${btn.getAttribute('data-del-post')}`, { method: 'DELETE' });
+          toast('Post deleted.');
+          await syncMeta();
+          await renderPosts();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+    main.querySelectorAll('[data-page-num]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = Number(btn.getAttribute('data-page-num'));
+        if (p >= 1 && p <= pag.total_pages) navigate('posts', { page: p });
+      });
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. POST EDITOR (CREATE / EDIT — Rich Text, Slug, SEO, Schedule, Media)
+  // --------------------------------------------------------------------------
+  async function renderEditor(postId) {
+    state.editingPostId = postId;
+    state.editorHtmlMode = false;
+    let post = {
+      title: '',
+      slug: '',
+      excerpt: '',
+      content_html: '',
+      status: 'draft',
+      scheduled_at: '',
+      published_at: '',
+      category_id: state.categories[0]?.id || '',
+      tags: [],
+      takeaways: [],
+      author: 'Mukesh Singh Chouhan',
+      read_time: '',
+      featured_image: '',
+      featured_image_alt: '',
+      is_featured: false,
+      allow_comments: true,
+      seo_title: '',
+      seo_description: '',
+      seo_keywords: '',
+      canonical_url: '',
+      og_image: '',
+      robots: 'index, follow',
+    };
+
+    if (postId) {
+      const res = await api(`/api/admin/posts/${postId}`);
+      post = res.post;
+    } else {
+      try {
+        const st = await api('/api/admin/settings');
+        post.author = st.settings.default_author || post.author;
+      } catch {}
+    }
+
+    state.editorSlugTouched = Boolean(postId);
+    state.editorTags = Array.isArray(post.tags) ? [...post.tags] : [];
+    state.editorTakeaways = Array.isArray(post.takeaways) ? [...post.takeaways] : [];
+    state.editorFeaturedImage = post.featured_image || '';
+    state.editorOgImage = post.og_image || '';
+
+    setTopbar(
+      postId ? 'Edit Blog Post' : 'Create New Blog Post',
+      `<button type="button" id="ed-back-btn" class="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-bold hover:bg-neutral-100">← All Posts</button>
+       <button type="button" id="ed-preview-btn" class="px-3.5 py-2 rounded-xl bg-neutral-900 text-white text-xs font-bold hover:opacity-90 inline-flex items-center gap-1.5">
+         <i data-lucide="eye" class="w-3.5 h-3.5 text-[#FFCC00]"></i><span>Preview</span>
+       </button>
+       <button type="button" id="ed-save-top-btn" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95">
+         Save Post
+       </button>`
+    );
+
+    const main = document.getElementById('cms-main');
+    main.innerHTML = `
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <!-- LEFT MAIN COLUMN -->
+        <div class="xl:col-span-8 space-y-5">
+          <!-- Title & URL Slug -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
+            <div>
+              <label for="ed-title" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-600 mb-1.5">Blog Title *</label>
+              <input id="ed-title" type="text" value="${esc(post.title)}" placeholder="Enter a compelling blog post title…"
+                class="w-full px-4 py-3.5 rounded-xl border-2 border-neutral-200 font-display font-extrabold text-xl text-[#000000] focus:outline-none focus:border-[#000000] focus:ring-2 focus:ring-[#FFCC00]" />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-bold text-neutral-500">Permalink URL:</span>
+              <div class="flex-1 min-w-[220px] flex items-center rounded-lg border border-neutral-300 bg-[#FAFAFA] overflow-hidden">
+                <span class="px-2.5 py-1.5 bg-neutral-100 border-r border-neutral-200 font-mono text-neutral-500">/blog/</span>
+                <input id="ed-slug" type="text" value="${esc(post.slug)}" placeholder="auto-generated-url-slug"
+                  class="flex-1 px-2.5 py-1.5 font-mono text-[#000000] bg-transparent focus:outline-none" />
+              </div>
+              <button type="button" id="ed-regen-slug" class="px-2.5 py-1.5 rounded-lg border border-neutral-300 font-bold hover:bg-neutral-100">Auto-generate</button>
+            </div>
+          </div>
+
+          <!-- Rich Text Editor -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="text-xs font-extrabold uppercase tracking-wider text-neutral-600">Article Content (Rich Text Editor)</label>
+              <div class="flex items-center gap-2">
+                <span id="ed-word-stats" class="text-[11px] font-bold text-neutral-500">0 words • 1 min read</span>
+                <div class="inline-flex rounded-lg border border-neutral-300 overflow-hidden text-xs font-bold">
+                  <button type="button" id="ed-mode-visual" class="px-3 py-1 bg-[#000000] text-[#FFCC00]">Visual</button>
+                  <button type="button" id="ed-mode-html" class="px-3 py-1 bg-white text-neutral-700 hover:bg-neutral-100">HTML</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="ed-quill-container" class="twm-quill-wrap">
+              <div id="ed-quill-editor"></div>
+            </div>
+            <textarea id="ed-html-source" class="hidden w-full min-h-[380px] p-4 rounded-xl border border-neutral-300 font-mono text-xs bg-[#0A0A0A] text-[#FFCC00] focus:outline-none" placeholder="<p>Write HTML here...</p>"></textarea>
+          </div>
+
+          <!-- Excerpt -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-2">
+            <label for="ed-excerpt" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-600">Excerpt / Short Summary</label>
+            <p class="text-xs text-neutral-500">Displayed on the Knowledge Hub listing cards and used as fallback meta description.</p>
+            <textarea id="ed-excerpt" rows="3" placeholder="Brief 1–2 sentence summary of what readers will learn…"
+              class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000] focus:ring-2 focus:ring-[#FFCC00]">${esc(post.excerpt)}</textarea>
+          </div>
+
+          <!-- Key Takeaways -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-neutral-600">Key Takeaways</h3>
+                <p class="text-xs text-neutral-500">Bullet highlights shown on ThinkWithM article cards and inside the article summary box.</p>
+              </div>
+            </div>
+            <div id="ed-takeaways-list" class="space-y-2"></div>
+            <div class="flex gap-2">
+              <input id="ed-takeaway-input" type="text" placeholder="Add a takeaway point and press Enter…"
+                class="flex-1 px-3.5 py-2 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000]" />
+              <button type="button" id="ed-takeaway-add" class="px-4 py-2 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold">Add</button>
+            </div>
+          </div>
+
+          <!-- SEO & Social Meta -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
+              <div class="flex items-center gap-2">
+                <i data-lucide="search-check" class="w-5 h-5 text-[#000000]"></i>
+                <h3 class="font-display font-extrabold text-base">SEO &amp; Social Metadata</h3>
+              </div>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FFCC00]/30 text-[#000000]">Live SERP Preview</span>
+            </div>
+
+            <!-- Live Google Snippet Preview -->
+            <div class="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-1">
+              <div class="text-[11px] text-neutral-500 font-mono truncate">https://thinkwithm.com/blog/<span id="serp-slug">${esc(post.slug || 'your-post-url')}</span></div>
+              <div id="serp-title" class="text-base font-bold text-[#1a0dab] leading-snug truncate">${esc(post.seo_title || post.title || 'Your SEO Title Preview')}</div>
+              <div id="serp-desc" class="text-xs text-neutral-600 line-clamp-2">${esc(post.seo_description || post.excerpt || 'Add a meta description to control how this post appears in Google search results.')}</div>
+            </div>
+
+            <div class="space-y-4">
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <label for="ed-seo-title" class="font-extrabold uppercase tracking-wider text-neutral-600">SEO Title</label>
+                  <span id="ed-seo-title-count" class="font-bold text-neutral-500">0 / 60</span>
+                </div>
+                <input id="ed-seo-title" type="text" value="${esc(post.seo_title)}" placeholder="Defaults to Blog Title if left empty"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000]" />
+              </div>
+
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <label for="ed-seo-desc" class="font-extrabold uppercase tracking-wider text-neutral-600">Meta Description</label>
+                  <span id="ed-seo-desc-count" class="font-bold text-neutral-500">0 / 160</span>
+                </div>
+                <textarea id="ed-seo-desc" rows="2" placeholder="Compelling 120–160 character summary for search engines…"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000]">${esc(post.seo_description)}</textarea>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label for="ed-seo-keywords" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-600 mb-1">Focus / Meta Keywords</label>
+                  <input id="ed-seo-keywords" type="text" value="${esc(post.seo_keywords)}" placeholder="e.g., SEO guide, digital marketing, GA4"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000]" />
+                </div>
+                <div>
+                  <label for="ed-robots" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-600 mb-1">Search Indexing (Robots)</label>
+                  <select id="ed-robots" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm bg-white focus:outline-none focus:border-[#000000]">
+                    ${['index, follow', 'noindex, follow', 'index, nofollow', 'noindex, nofollow']
+                      .map((r) => `<option value="${r}" ${post.robots === r ? 'selected' : ''}>${r}</option>`)
+                      .join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label for="ed-canonical" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-600 mb-1">Canonical URL</label>
+                  <input id="ed-canonical" type="url" value="${esc(post.canonical_url)}" placeholder="Optional custom canonical URL"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000]" />
+                </div>
+                <div>
+                  <label for="ed-og-image" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-600 mb-1">Open Graph (Social Share) Image</label>
+                  <div class="flex gap-2">
+                    <input id="ed-og-image" type="text" value="${esc(post.og_image)}" placeholder="Defaults to Featured Image"
+                      class="flex-1 px-3 py-2.5 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-[#000000]" />
+                    <button type="button" id="ed-pick-og" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold hover:bg-neutral-100">Pick</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT SIDEBAR -->
+        <div class="xl:col-span-4 space-y-5 xl:sticky xl:top-20">
+          <!-- Publish & Schedule Box -->
+          <div class="bg-white rounded-2xl border-2 border-[#000000] p-5 space-y-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display font-extrabold text-sm uppercase tracking-wider">Publish Settings</h3>
+              ${statusBadge(post.status)}
+            </div>
+
+            <div>
+              <label for="ed-status" class="block text-xs font-bold text-neutral-600 mb-1">Post Status</label>
+              <select id="ed-status" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-bold bg-white">
+                <option value="draft" ${post.status === 'draft' ? 'selected' : ''}>Draft</option>
+                <option value="scheduled" ${post.status === 'scheduled' ? 'selected' : ''}>Scheduled</option>
+                <option value="published" ${post.status === 'published' ? 'selected' : ''}>Published</option>
+              </select>
+            </div>
+
+            <div id="ed-schedule-wrap" class="${post.status === 'scheduled' ? '' : 'hidden'}">
+              <label for="ed-scheduled-at" class="block text-xs font-bold text-amber-800 mb-1">Schedule Date &amp; Time *</label>
+              <input id="ed-scheduled-at" type="datetime-local" value="${esc(isoToLocalInput(post.scheduled_at))}"
+                class="w-full px-3.5 py-2.5 rounded-xl border-2 border-amber-300 bg-amber-50 text-sm font-semibold focus:outline-none focus:border-amber-600" />
+              <p class="text-[11px] text-neutral-500 mt-1">Post auto-publishes automatically when this time arrives.</p>
+            </div>
+
+            <div id="ed-published-wrap" class="${post.status === 'published' ? '' : 'hidden'}">
+              <label for="ed-published-at" class="block text-xs font-bold text-neutral-600 mb-1">Publish Date &amp; Time</label>
+              <input id="ed-published-at" type="datetime-local" value="${esc(isoToLocalInput(post.published_at))}"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000]" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="ed-author" class="block text-xs font-bold text-neutral-600 mb-1">Author</label>
+                <input id="ed-author" type="text" value="${esc(post.author)}"
+                  class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs font-semibold" />
+              </div>
+              <div>
+                <label for="ed-read-time" class="block text-xs font-bold text-neutral-600 mb-1">Read Time</label>
+                <input id="ed-read-time" type="text" value="${esc(post.read_time)}" placeholder="Auto"
+                  class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs font-semibold" />
+              </div>
+            </div>
+
+            <div class="space-y-2 pt-1 border-t border-neutral-100 text-xs font-semibold">
+              <label class="flex items-center justify-between cursor-pointer py-1">
+                <span>Featured Post (pinned first)</span>
+                <input id="ed-featured" type="checkbox" ${post.is_featured ? 'checked' : ''} class="w-4 h-4 accent-[#000000]" />
+              </label>
+              <label class="flex items-center justify-between cursor-pointer py-1">
+                <span>Allow Comments / Feedback</span>
+                <input id="ed-comments" type="checkbox" ${post.allow_comments !== false ? 'checked' : ''} class="w-4 h-4 accent-[#000000]" />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-2">
+              <button type="button" id="ed-btn-draft" class="py-2.5 px-3 rounded-xl border border-neutral-300 bg-white text-xs font-extrabold hover:bg-neutral-100">Save Draft</button>
+              <button type="button" id="ed-btn-schedule" class="py-2.5 px-3 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold hover:bg-amber-200">Schedule</button>
+            </div>
+            <button type="button" id="ed-btn-publish" class="w-full py-3 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition">
+              ${post.status === 'published' ? 'Update Published Post' : 'Publish Now'}
+            </button>
+
+            ${
+              postId
+                ? `<div class="flex items-center justify-between pt-2 border-t border-neutral-100 text-xs">
+                    ${post.status === 'published' ? `<a href="/blog/${encodeURIComponent(post.slug)}" target="_blank" class="font-bold underline">View Live Post ↗</a>` : '<span></span>'}
+                    <button type="button" id="ed-btn-delete" class="font-bold text-red-600 hover:underline">Delete Post</button>
+                  </div>`
+                : ''
+            }
+          </div>
+
+          <!-- Category Box -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-3">
+            <h3 class="font-display font-extrabold text-sm uppercase tracking-wider">Category</h3>
+            <select id="ed-category" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm bg-white">
+              <option value="">Uncategorised</option>
+              ${state.categories
+                .map((c) => `<option value="${c.id}" ${Number(post.category_id) === Number(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`)
+                .join('')}
+            </select>
+            <div class="flex gap-2">
+              <input id="ed-new-cat" type="text" placeholder="+ New category name"
+                class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs" />
+              <button type="button" id="ed-add-cat-btn" class="px-3 py-2 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-bold">Add</button>
+            </div>
+          </div>
+
+          <!-- Tags Box -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-3">
+            <h3 class="font-display font-extrabold text-sm uppercase tracking-wider">Tags</h3>
+            <div id="ed-tags-chips" class="flex flex-wrap gap-1.5"></div>
+            <div class="flex gap-2">
+              <input id="ed-tag-input" type="text" placeholder="Type tag &amp; press Enter"
+                class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs" />
+              <button type="button" id="ed-tag-add-btn" class="px-3 py-2 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-bold">Add</button>
+            </div>
+            ${
+              state.allTags.length
+                ? `<div class="pt-1">
+                    <div class="text-[10px] font-bold uppercase text-neutral-400 mb-1.5">Existing Tags</div>
+                    <div class="flex flex-wrap gap-1">
+                      ${state.allTags
+                        .slice(0, 12)
+                        .map((t) => `<button type="button" data-suggest-tag="${esc(t.name)}" class="px-2 py-0.5 rounded bg-neutral-100 hover:bg-[#FFCC00] text-[11px] font-semibold">${esc(t.name)}</button>`)
+                        .join('')}
+                    </div>
+                  </div>`
+                : ''
+            }
+          </div>
+
+          <!-- Featured Image Box -->
+          <div class="bg-white rounded-2xl border border-neutral-200 p-5 space-y-3">
+            <h3 class="font-display font-extrabold text-sm uppercase tracking-wider">Featured Image</h3>
+            <div id="ed-feat-preview" class="${state.editorFeaturedImage ? '' : 'hidden'} space-y-2">
+              <img id="ed-feat-img" src="${esc(state.editorFeaturedImage)}" alt="Featured preview" class="w-full h-44 object-cover rounded-xl border border-neutral-200" />
+              <button type="button" id="ed-feat-remove" class="text-xs font-bold text-red-600 hover:underline">Remove Featured Image</button>
+            </div>
+            <div id="ed-feat-drop" class="rounded-xl border-2 border-dashed border-neutral-300 bg-[#FAFAFA] p-4 text-center space-y-2 hover:border-[#000000] transition cursor-pointer">
+              <i data-lucide="upload-cloud" class="w-6 h-6 mx-auto text-neutral-500"></i>
+              <div class="text-xs font-bold text-neutral-700">Drop image here or click to upload</div>
+              <input id="ed-feat-file" type="file" accept="image/*" class="hidden" />
+            </div>
+            <div class="flex gap-2">
+              <button type="button" id="ed-feat-library" class="flex-1 py-2 rounded-xl border border-neutral-300 text-xs font-bold hover:bg-neutral-100">Media Library</button>
+            </div>
+            <input id="ed-feat-url" type="text" value="${esc(state.editorFeaturedImage)}" placeholder="Or paste image URL (/uploads/... or https://...)"
+              class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs" />
+            <input id="ed-feat-alt" type="text" value="${esc(post.featured_image_alt)}" placeholder="Image Alt Text (for SEO &amp; accessibility)"
+              class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs" />
+          </div>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    // Initialize Quill v2 Rich Text Editor
+    const quill = new Quill('#ed-quill-editor', {
+      theme: 'snow',
+      placeholder: 'Write your article here… use headings, lists, quotes, images, and links.',
+      modules: {
+        toolbar: {
+          container: [
+            [{ header: [1, 2, 3, 4, false] }],
+            ['bold', 'italic', 'underline', 'strike'],
+            [{ color: [] }, { background: [] }],
+            [{ list: 'ordered' }, { list: 'bullet' }],
+            [{ indent: '-1' }, { indent: '+1' }],
+            [{ align: [] }],
+            ['blockquote', 'code-block'],
+            ['link', 'image', 'video'],
+            ['clean'],
+          ],
+          handlers: {
+            image: () => {
+              openMediaPicker((item) => {
+                const range = quill.getSelection(true) || { index: quill.getLength() };
+                quill.insertEmbed(range.index, 'image', item.url);
+                quill.setSelection(range.index + 1);
+              });
+            },
+          },
+        },
+      },
+    });
+    if (post.content_html) {
+      quill.clipboard.dangerouslyPasteHTML(post.content_html);
+    }
+    state.editorQuill = quill;
+
+    const normalizeQuillHtml = (raw) => {
+      if (!raw || raw === '<p><br></p>') return '';
+      const wrap = document.createElement('div');
+      wrap.innerHTML = raw;
+      wrap.querySelectorAll('.ql-ui').forEach((n) => n.remove());
+      wrap.querySelectorAll('ol').forEach((ol) => {
+        const items = Array.from(ol.children).filter((el) => el.tagName === 'LI');
+        if (!items.length || !items.some((li) => li.getAttribute('data-list') === 'bullet')) return;
+        const frag = document.createDocumentFragment();
+        let curList = null;
+        let curType = null;
+        items.forEach((li) => {
+          const isBullet = li.getAttribute('data-list') === 'bullet';
+          const tag = isBullet ? 'ul' : 'ol';
+          li.removeAttribute('data-list');
+          if (curType !== tag) {
+            curList = document.createElement(tag);
+            frag.appendChild(curList);
+            curType = tag;
+          }
+          curList.appendChild(li);
+        });
+        ol.replaceWith(frag);
+      });
+      return wrap.innerHTML;
+    };
+
+    const getEditorHtml = () => {
+      if (state.editorHtmlMode) return document.getElementById('ed-html-source').value;
+      return normalizeQuillHtml(quill.root.innerHTML);
+    };
+
+    const updateWordStats = () => {
+      const plain = getEditorHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const words = plain ? plain.split(' ').length : 0;
+      const mins = Math.max(1, Math.ceil(words / 200));
+      document.getElementById('ed-word-stats').textContent = `${words} words • ${mins} min read`;
+    };
+    quill.on('text-change', updateWordStats);
+    updateWordStats();
+
+    // Visual / HTML mode toggle
+    const visualBtn = document.getElementById('ed-mode-visual');
+    const htmlBtn = document.getElementById('ed-mode-html');
+    const quillWrap = document.getElementById('ed-quill-container');
+    const htmlArea = document.getElementById('ed-html-source');
+    htmlBtn.addEventListener('click', () => {
+      if (state.editorHtmlMode) return;
+      htmlArea.value = normalizeQuillHtml(quill.root.innerHTML);
+      quillWrap.classList.add('hidden');
+      htmlArea.classList.remove('hidden');
+      state.editorHtmlMode = true;
+      htmlBtn.className = 'px-3 py-1 bg-[#000000] text-[#FFCC00]';
+      visualBtn.className = 'px-3 py-1 bg-white text-neutral-700 hover:bg-neutral-100';
+    });
+    visualBtn.addEventListener('click', () => {
+      if (!state.editorHtmlMode) return;
+      quill.clipboard.dangerouslyPasteHTML(htmlArea.value);
+      htmlArea.classList.add('hidden');
+      quillWrap.classList.remove('hidden');
+      state.editorHtmlMode = false;
+      visualBtn.className = 'px-3 py-1 bg-[#000000] text-[#FFCC00]';
+      htmlBtn.className = 'px-3 py-1 bg-white text-neutral-700 hover:bg-neutral-100';
+      updateWordStats();
+    });
+    htmlArea.addEventListener('input', updateWordStats);
+
+    // Title -> auto slug & SERP live preview
+    const titleInput = document.getElementById('ed-title');
+    const slugInput = document.getElementById('ed-slug');
+    const seoTitleInput = document.getElementById('ed-seo-title');
+    const seoDescInput = document.getElementById('ed-seo-desc');
+    const excerptInput = document.getElementById('ed-excerpt');
+
+    const updateSerp = () => {
+      const sTitle = seoTitleInput.value.trim() || titleInput.value.trim() || 'Your SEO Title Preview';
+      const sDesc = seoDescInput.value.trim() || excerptInput.value.trim() || 'Add a meta description to control how this post appears in Google search results.';
+      document.getElementById('serp-slug').textContent = slugInput.value.trim() || 'your-post-url';
+      document.getElementById('serp-title').textContent = sTitle;
+      document.getElementById('serp-desc').textContent = sDesc;
+      const tLen = seoTitleInput.value.length;
+      const dLen = seoDescInput.value.length;
+      const tEl = document.getElementById('ed-seo-title-count');
+      const dEl = document.getElementById('ed-seo-desc-count');
+      tEl.textContent = `${tLen} / 60`;
+      tEl.className = `font-bold ${tLen > 60 ? 'text-red-600' : tLen >= 40 ? 'text-emerald-700' : 'text-neutral-500'}`;
+      dEl.textContent = `${dLen} / 160`;
+      dEl.className = `font-bold ${dLen > 160 ? 'text-red-600' : dLen >= 100 ? 'text-emerald-700' : 'text-neutral-500'}`;
+    };
+
+    titleInput.addEventListener('input', () => {
+      if (!state.editorSlugTouched) slugInput.value = slugify(titleInput.value);
+      updateSerp();
+    });
+    slugInput.addEventListener('input', () => {
+      state.editorSlugTouched = true;
+      updateSerp();
+    });
+    document.getElementById('ed-regen-slug').addEventListener('click', () => {
+      state.editorSlugTouched = false;
+      slugInput.value = slugify(titleInput.value);
+      updateSerp();
+    });
+    seoTitleInput.addEventListener('input', updateSerp);
+    seoDescInput.addEventListener('input', updateSerp);
+    excerptInput.addEventListener('input', updateSerp);
+    updateSerp();
+
+    // Takeaways chips
+    const renderTakeaways = () => {
+      const box = document.getElementById('ed-takeaways-list');
+      box.innerHTML = state.editorTakeaways
+        .map(
+          (t, i) => `
+        <div class="flex items-center gap-2 bg-[#F7F7F7] px-3 py-2 rounded-xl border border-neutral-200 text-xs font-semibold">
+          <i data-lucide="check" class="w-3.5 h-3.5 text-[#000000] shrink-0"></i>
+          <span class="flex-1">${esc(t)}</span>
+          <button type="button" data-rm-takeaway="${i}" class="text-neutral-400 hover:text-red-600"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+        </div>`
+        )
+        .join('');
+      refreshIcons(box);
+      box.querySelectorAll('[data-rm-takeaway]').forEach((b) =>
+        b.addEventListener('click', () => {
+          state.editorTakeaways.splice(Number(b.getAttribute('data-rm-takeaway')), 1);
+          renderTakeaways();
+        })
+      );
+    };
+    const addTakeaway = () => {
+      const inp = document.getElementById('ed-takeaway-input');
+      const val = inp.value.trim();
+      if (!val) return;
+      state.editorTakeaways.push(val);
+      inp.value = '';
+      renderTakeaways();
+    };
+    document.getElementById('ed-takeaway-add').addEventListener('click', addTakeaway);
+    document.getElementById('ed-takeaway-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addTakeaway();
+      }
+    });
+    renderTakeaways();
+
+    // Tags chips
+    const renderTagsChips = () => {
+      const box = document.getElementById('ed-tags-chips');
+      box.innerHTML = state.editorTags
+        .map(
+          (t, i) => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#000000] text-[#FFCC00] text-xs font-bold">
+          ${esc(t)}
+          <button type="button" data-rm-tag="${i}" class="hover:text-white"><i data-lucide="x" class="w-3 h-3"></i></button>
+        </span>`
+        )
+        .join('');
+      refreshIcons(box);
+      box.querySelectorAll('[data-rm-tag]').forEach((b) =>
+        b.addEventListener('click', () => {
+          state.editorTags.splice(Number(b.getAttribute('data-rm-tag')), 1);
+          renderTagsChips();
+        })
+      );
+    };
+    const addTagVal = (raw) => {
+      raw.split(',').forEach((part) => {
+        const val = part.trim();
+        if (val && !state.editorTags.some((t) => t.toLowerCase() === val.toLowerCase())) {
+          state.editorTags.push(val);
+        }
+      });
+      renderTagsChips();
+    };
+    const tagInput = document.getElementById('ed-tag-input');
+    document.getElementById('ed-tag-add-btn').addEventListener('click', () => {
+      addTagVal(tagInput.value);
+      tagInput.value = '';
+    });
+    tagInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        addTagVal(tagInput.value);
+        tagInput.value = '';
+      }
+    });
+    main.querySelectorAll('[data-suggest-tag]').forEach((btn) =>
+      btn.addEventListener('click', () => addTagVal(btn.getAttribute('data-suggest-tag')))
+    );
+    renderTagsChips();
+
+    // Quick add category
+    document.getElementById('ed-add-cat-btn').addEventListener('click', async () => {
+      const inp = document.getElementById('ed-new-cat');
+      const name = inp.value.trim();
+      if (!name) return;
+      try {
+        const res = await api('/api/admin/categories', { method: 'POST', body: { name } });
+        state.categories.push(res.category);
+        const sel = document.getElementById('ed-category');
+        const opt = document.createElement('option');
+        opt.value = res.category.id;
+        opt.textContent = res.category.name;
+        opt.selected = true;
+        sel.appendChild(opt);
+        inp.value = '';
+        toast(`Category "${res.category.name}" created.`);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    // Status visibility toggle
+    const statusSel = document.getElementById('ed-status');
+    const syncStatusFields = () => {
+      document.getElementById('ed-schedule-wrap').classList.toggle('hidden', statusSel.value !== 'scheduled');
+      document.getElementById('ed-published-wrap').classList.toggle('hidden', statusSel.value !== 'published');
+    };
+    statusSel.addEventListener('change', syncStatusFields);
+
+    // Featured image controls
+    const setFeaturedImage = (url) => {
+      state.editorFeaturedImage = url || '';
+      document.getElementById('ed-feat-url').value = state.editorFeaturedImage;
+      document.getElementById('ed-feat-img').src = state.editorFeaturedImage;
+      document.getElementById('ed-feat-preview').classList.toggle('hidden', !state.editorFeaturedImage);
+    };
+    document.getElementById('ed-feat-remove').addEventListener('click', () => setFeaturedImage(''));
+    document.getElementById('ed-feat-url').addEventListener('input', (e) => setFeaturedImage(e.target.value.trim()));
+    const dropZone = document.getElementById('ed-feat-drop');
+    const fileInput = document.getElementById('ed-feat-file');
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-[#000000]', 'bg-[#FFCC00]/10'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-[#000000]', 'bg-[#FFCC00]/10'));
+    const handleFeatUpload = async (file) => {
+      if (!file) return;
+      try {
+        toast('Uploading image…', 'info');
+        const media = await uploadImageFile(file, document.getElementById('ed-feat-alt').value.trim());
+        setFeaturedImage(media.url);
+        toast('Featured image uploaded.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-[#000000]', 'bg-[#FFCC00]/10');
+      handleFeatUpload(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', () => handleFeatUpload(fileInput.files[0]));
+    document.getElementById('ed-feat-library').addEventListener('click', () => {
+      openMediaPicker((item) => {
+        setFeaturedImage(item.url);
+        if (item.alt_text && !document.getElementById('ed-feat-alt').value) {
+          document.getElementById('ed-feat-alt').value = item.alt_text;
+        }
+      });
+    });
+    document.getElementById('ed-pick-og').addEventListener('click', () => {
+      openMediaPicker((item) => {
+        document.getElementById('ed-og-image').value = item.url;
+      });
+    });
+
+    // Save helper
+    const collectPayload = (overrideStatus) => {
+      const st = overrideStatus || statusSel.value;
+      const schedVal = document.getElementById('ed-scheduled-at').value;
+      const pubVal = document.getElementById('ed-published-at').value;
+      return {
+        title: titleInput.value.trim(),
+        slug: slugInput.value.trim() || slugify(titleInput.value),
+        excerpt: excerptInput.value.trim(),
+        content_html: getEditorHtml(),
+        status: st,
+        scheduled_at: st === 'scheduled' ? localInputToIso(schedVal) : null,
+        published_at: st === 'published' && pubVal ? localInputToIso(pubVal) : null,
+        category_id: document.getElementById('ed-category').value || null,
+        tags: state.editorTags,
+        takeaways: state.editorTakeaways,
+        author: document.getElementById('ed-author').value.trim(),
+        read_time: document.getElementById('ed-read-time').value.trim(),
+        featured_image: state.editorFeaturedImage,
+        featured_image_alt: document.getElementById('ed-feat-alt').value.trim(),
+        is_featured: document.getElementById('ed-featured').checked,
+        allow_comments: document.getElementById('ed-comments').checked,
+        seo_title: seoTitleInput.value.trim(),
+        seo_description: seoDescInput.value.trim(),
+        seo_keywords: document.getElementById('ed-seo-keywords').value.trim(),
+        canonical_url: document.getElementById('ed-canonical').value.trim(),
+        og_image: document.getElementById('ed-og-image').value.trim(),
+        robots: document.getElementById('ed-robots').value,
+      };
+    };
+
+    const savePost = async (overrideStatus) => {
+      const payload = collectPayload(overrideStatus);
+      if (!payload.title) {
+        toast('Please enter a blog title.', 'error');
+        titleInput.focus();
+        return;
+      }
+      if (payload.status === 'scheduled' && !payload.scheduled_at) {
+        statusSel.value = 'scheduled';
+        syncStatusFields();
+        toast('Pick a schedule date & time first.', 'error');
+        document.getElementById('ed-scheduled-at').focus();
+        return;
+      }
+      try {
+        const res = state.editingPostId
+          ? await api(`/api/admin/posts/${state.editingPostId}`, { method: 'PUT', body: payload })
+          : await api('/api/admin/posts', { method: 'POST', body: payload });
+        state.editingPostId = res.post.id;
+        await syncMeta();
+        toast(
+          res.post.status === 'published'
+            ? 'Post published live!'
+            : res.post.status === 'scheduled'
+              ? `Post scheduled for ${formatDate(res.post.scheduled_at)}.`
+              : 'Draft saved.'
+        );
+        await renderEditor(res.post.id);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+
+    document.getElementById('ed-back-btn').addEventListener('click', () => navigate('posts', { status: 'all' }));
+    document.getElementById('ed-save-top-btn').addEventListener('click', () => savePost());
+    document.getElementById('ed-btn-draft').addEventListener('click', () => savePost('draft'));
+    document.getElementById('ed-btn-schedule').addEventListener('click', () => {
+      statusSel.value = 'scheduled';
+      syncStatusFields();
+      if (!document.getElementById('ed-scheduled-at').value) {
+        toast('Select a future date & time, then click Schedule again.', 'info');
+        document.getElementById('ed-scheduled-at').focus();
+        return;
+      }
+      savePost('scheduled');
+    });
+    document.getElementById('ed-btn-publish').addEventListener('click', () => savePost('published'));
+
+    document.getElementById('ed-btn-delete')?.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'Delete this blog post?',
+        message: 'This action cannot be undone.',
+        confirmText: 'Delete Permanently',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api(`/api/admin/posts/${state.editingPostId}`, { method: 'DELETE' });
+        toast('Post deleted.');
+        navigate('posts', { status: 'all' });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    // Live Post Preview Modal
+    document.getElementById('ed-preview-btn').addEventListener('click', () => {
+      const p = collectPayload();
+      const catName = state.categories.find((c) => String(c.id) === String(p.category_id))?.name || 'Uncategorised';
+      openModal(`
+        <div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div class="bg-white rounded-3xl border-2 border-[#000000] max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl">
+            <div class="px-6 py-4 bg-[#000000] text-white flex items-center justify-between">
+              <div class="flex items-center gap-2 text-xs font-bold">
+                <span class="px-2.5 py-0.5 rounded bg-[#FFCC00] text-[#000000] uppercase">Live Preview</span>
+                <span class="text-neutral-400 font-mono">/blog/${esc(p.slug || 'preview')}</span>
+              </div>
+              <button type="button" data-modal-close class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+            <div class="p-6 sm:p-10 overflow-y-auto twm-scroll space-y-6">
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <span class="px-2.5 py-1 rounded bg-[#FFCC00] text-[#000000]">${esc(catName)}</span>
+                  <span class="text-neutral-500">${esc(p.author)} • ${esc(p.read_time || 'Auto read time')}</span>
+                  ${statusBadge(p.status)}
+                </div>
+                <h1 class="font-display text-2xl sm:text-4xl font-extrabold text-[#000000] leading-tight">${esc(p.title || 'Untitled Post')}</h1>
+                ${p.excerpt ? `<p class="text-base text-neutral-600 leading-relaxed">${esc(p.excerpt)}</p>` : ''}
+              </div>
+              ${p.featured_image ? `<img src="${esc(p.featured_image)}" alt="${esc(p.featured_image_alt)}" class="w-full max-h-[380px] object-cover rounded-2xl border border-neutral-200" />` : ''}
+              ${
+                p.takeaways.length
+                  ? `<div class="p-5 rounded-2xl bg-[#F7F7F7] border border-neutral-200 space-y-2">
+                      <div class="text-xs font-extrabold uppercase tracking-wider text-neutral-600">Key Takeaways</div>
+                      ${p.takeaways.map((t) => `<div class="flex items-start gap-2 text-sm font-semibold"><i data-lucide="check-circle-2" class="w-4 h-4 text-[#000000] fill-[#FFCC00] shrink-0 mt-0.5"></i><span>${esc(t)}</span></div>`).join('')}
+                    </div>`
+                  : ''
+              }
+              <div class="twm-prose">${p.content_html || '<p class="text-neutral-400">No content written yet.</p>'}</div>
+              ${
+                p.tags.length
+                  ? `<div class="flex flex-wrap gap-2 pt-4 border-t border-neutral-200">
+                      ${p.tags.map((t) => `<span class="px-3 py-1 rounded-full bg-neutral-100 text-xs font-bold">#${esc(t)}</span>`).join('')}
+                    </div>`
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      `);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. CATEGORIES VIEW
+  // --------------------------------------------------------------------------
+  async function renderCategories() {
+    setTopbar('Categories');
+    const main = document.getElementById('cms-main');
+    const res = await api('/api/admin/categories');
+    state.categories = res.categories;
+
+    main.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-4 bg-white rounded-2xl border-2 border-[#000000] p-6 space-y-4">
+          <h3 id="cat-form-title" class="font-display font-extrabold text-base">Add New Category</h3>
+          <form id="cat-form" class="space-y-3">
+            <input type="hidden" id="cat-edit-id" value="" />
+            <div>
+              <label class="block text-xs font-bold text-neutral-600 mb-1">Name *</label>
+              <input id="cat-name" type="text" required placeholder="e.g., Local SEO" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-neutral-600 mb-1">Slug</label>
+              <input id="cat-slug" type="text" placeholder="auto-generated" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-neutral-600 mb-1">Description</label>
+              <textarea id="cat-desc" rows="2" placeholder="Optional category description…" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm"></textarea>
+            </div>
+            <div class="flex gap-2">
+              <button type="submit" class="flex-1 py-2.5 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold hover:brightness-95">Save Category</button>
+              <button type="button" id="cat-cancel" class="hidden px-4 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="lg:col-span-8 bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-[#F7F7F7] text-[11px] uppercase tracking-wider text-neutral-500 border-b border-neutral-200">
+              <tr>
+                <th class="px-5 py-3 font-extrabold">Category</th>
+                <th class="px-4 py-3 font-extrabold">Slug</th>
+                <th class="px-4 py-3 font-extrabold">Posts</th>
+                <th class="px-5 py-3 text-right font-extrabold">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-100">
+              ${state.categories
+                .map(
+                  (c) => `
+                <tr class="hover:bg-neutral-50">
+                  <td class="px-5 py-3.5">
+                    <div class="font-extrabold">${esc(c.name)}</div>
+                    <div class="text-xs text-neutral-500">${esc(c.description || '')}</div>
+                  </td>
+                  <td class="px-4 py-3.5 font-mono text-xs text-neutral-600">${esc(c.slug)}</td>
+                  <td class="px-4 py-3.5"><span class="px-2.5 py-0.5 rounded-full bg-neutral-100 text-xs font-bold">${c.post_count}</span></td>
+                  <td class="px-5 py-3.5 text-right whitespace-nowrap space-x-1">
+                    <button type="button" data-edit-cat='${esc(JSON.stringify(c))}' class="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-xs font-bold">Edit</button>
+                    <button type="button" data-del-cat="${c.id}" data-del-name="${esc(c.name)}" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 hover:bg-red-600 hover:text-white text-xs font-bold">Delete</button>
+                  </td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    const nameEl = document.getElementById('cat-name');
+    const slugEl = document.getElementById('cat-slug');
+    nameEl.addEventListener('input', () => {
+      if (!document.getElementById('cat-edit-id').value) slugEl.value = slugify(nameEl.value);
+    });
+    document.getElementById('cat-cancel').addEventListener('click', renderCategories);
+
+    document.getElementById('cat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('cat-edit-id').value;
+      const body = { name: nameEl.value.trim(), slug: slugEl.value.trim(), description: document.getElementById('cat-desc').value.trim() };
+      try {
+        if (editId) await api(`/api/admin/categories/${editId}`, { method: 'PUT', body });
+        else await api('/api/admin/categories', { method: 'POST', body });
+        toast(editId ? 'Category updated.' : 'Category created.');
+        await renderCategories();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    main.querySelectorAll('[data-edit-cat]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const c = JSON.parse(btn.getAttribute('data-edit-cat'));
+        document.getElementById('cat-form-title').textContent = 'Edit Category';
+        document.getElementById('cat-edit-id').value = c.id;
+        nameEl.value = c.name;
+        slugEl.value = c.slug;
+        document.getElementById('cat-desc').value = c.description || '';
+        document.getElementById('cat-cancel').classList.remove('hidden');
+      })
+    );
+
+    main.querySelectorAll('[data-del-cat]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete category?',
+          message: `Delete "${btn.getAttribute('data-del-name')}"? Posts in this category will become Uncategorised.`,
+          confirmText: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/categories/${btn.getAttribute('data-del-cat')}`, { method: 'DELETE' });
+          toast('Category deleted.');
+          await renderCategories();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      })
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. TAGS VIEW
+  // --------------------------------------------------------------------------
+  async function renderTags() {
+    setTopbar('Tags');
+    const res = await api('/api/admin/tags');
+    state.allTags = res.tags;
+    const main = document.getElementById('cms-main');
+
+    main.innerHTML = `
+      <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-neutral-200">
+          <h3 class="font-display font-extrabold text-base">Manage Tags (${res.tags.length})</h3>
+          <p class="text-xs text-neutral-500">Rename or remove tags across all posts at once, or click a tag to filter matching posts.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-[#F7F7F7] text-[11px] uppercase tracking-wider text-neutral-500 border-b border-neutral-200">
+              <tr>
+                <th class="px-6 py-3 font-extrabold">Tag</th>
+                <th class="px-4 py-3 font-extrabold">Total</th>
+                <th class="px-4 py-3 font-extrabold">Published</th>
+                <th class="px-4 py-3 font-extrabold">Scheduled</th>
+                <th class="px-4 py-3 font-extrabold">Draft</th>
+                <th class="px-6 py-3 text-right font-extrabold">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-100">
+              ${
+                res.tags.length
+                  ? res.tags
+                      .map(
+                        (t) => `
+                      <tr class="hover:bg-neutral-50">
+                        <td class="px-6 py-3.5"><button type="button" data-filter-tag="${esc(t.name)}" class="px-3 py-1 rounded-full bg-[#000000] text-[#FFCC00] text-xs font-bold hover:opacity-85">#${esc(t.name)}</button></td>
+                        <td class="px-4 py-3.5 font-bold">${t.total}</td>
+                        <td class="px-4 py-3.5 text-emerald-700 font-semibold">${t.published}</td>
+                        <td class="px-4 py-3.5 text-amber-700 font-semibold">${t.scheduled}</td>
+                        <td class="px-4 py-3.5 text-neutral-500 font-semibold">${t.draft}</td>
+                        <td class="px-6 py-3.5 text-right space-x-1">
+                          <button type="button" data-rename-tag="${esc(t.name)}" class="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-xs font-bold">Rename</button>
+                          <button type="button" data-delete-tag="${esc(t.name)}" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 hover:bg-red-600 hover:text-white text-xs font-bold">Delete</button>
+                        </td>
+                      </tr>`
+                      )
+                      .join('')
+                  : `<tr><td colspan="6" class="px-6 py-10 text-center text-sm text-neutral-500">No tags yet. Add tags inside any blog post.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    main.querySelectorAll('[data-filter-tag]').forEach((btn) =>
+      btn.addEventListener('click', () => navigate('posts', { status: 'all', tag: btn.getAttribute('data-filter-tag'), page: 1 }))
+    );
+    main.querySelectorAll('[data-rename-tag]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const oldName = btn.getAttribute('data-rename-tag');
+        openModal(`
+          <div class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl border-2 border-[#000000] max-w-sm w-full p-6 space-y-4">
+              <h3 class="font-display font-extrabold text-base">Rename Tag “${esc(oldName)}”</h3>
+              <input id="rename-tag-input" type="text" value="${esc(oldName)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+              <div class="flex justify-end gap-2">
+                <button type="button" data-modal-close class="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold">Cancel</button>
+                <button type="button" id="rename-tag-save" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold">Rename</button>
+              </div>
+            </div>
+          </div>
+        `);
+        document.getElementById('rename-tag-save').addEventListener('click', async () => {
+          const newName = document.getElementById('rename-tag-input').value.trim();
+          if (!newName) return;
+          try {
+            const r = await api('/api/admin/tags/rename', { method: 'POST', body: { old_name: oldName, new_name: newName } });
+            closeModal();
+            toast(`Renamed tag across ${r.updated_posts} post(s).`);
+            renderTags();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+      })
+    );
+    main.querySelectorAll('[data-delete-tag]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        const name = btn.getAttribute('data-delete-tag');
+        const ok = await confirmDialog({
+          title: `Delete tag “${name}”?`,
+          message: 'This removes the tag from every post using it.',
+          confirmText: 'Remove Tag',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api('/api/admin/tags/delete', { method: 'POST', body: { name } });
+          toast('Tag removed.');
+          renderTags();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      })
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. MEDIA LIBRARY VIEW + PICKER MODAL
+  // --------------------------------------------------------------------------
+  async function renderMediaLibrary() {
+    setTopbar(
+      'Media Library',
+      `<button type="button" id="media-upload-btn" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 inline-flex items-center gap-1.5">
+        <i data-lucide="upload" class="w-4 h-4"></i><span>Upload Images</span>
+      </button>`
+    );
+
+    const res = await api('/api/admin/media');
+    const main = document.getElementById('cms-main');
+
+    main.innerHTML = `
+      <div class="space-y-5">
+        <div id="media-dropzone" class="bg-white rounded-2xl border-2 border-dashed border-neutral-300 p-8 text-center space-y-2 hover:border-[#000000] transition cursor-pointer">
+          <i data-lucide="upload-cloud" class="w-9 h-9 mx-auto text-neutral-400"></i>
+          <div class="font-bold text-sm">Drag &amp; drop images here, or click to browse</div>
+          <div class="text-xs text-neutral-500">PNG, JPG, WEBP, GIF, SVG • Up to 10 MB per file</div>
+          <input id="media-file-input" type="file" accept="image/*" multiple class="hidden" />
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          ${
+            res.media.length
+              ? res.media
+                  .map(
+                    (m) => `
+                  <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden flex flex-col">
+                    <div class="aspect-video bg-[#F7F7F7] overflow-hidden">
+                      <img src="${esc(m.url)}" alt="${esc(m.alt_text || m.original_name)}" class="w-full h-full object-cover" />
+                    </div>
+                    <div class="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div class="text-xs font-bold truncate" title="${esc(m.original_name)}">${esc(m.original_name)}</div>
+                        <div class="text-[10px] text-neutral-500">${esc(formatBytes(m.size_bytes))}</div>
+                      </div>
+                      <div class="flex items-center gap-1 pt-1">
+                        <button type="button" data-copy-url="${esc(m.url)}" class="flex-1 py-1 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-[11px] font-bold">Copy URL</button>
+                        <button type="button" data-del-media="${m.id}" class="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-600 hover:text-white" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                      </div>
+                    </div>
+                  </div>`
+                  )
+                  .join('')
+              : `<div class="col-span-full bg-white rounded-2xl border border-neutral-200 p-10 text-center text-sm text-neutral-500">No uploaded images yet. Upload your first featured image above.</div>`
+          }
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    const fileInput = document.getElementById('media-file-input');
+    const dz = document.getElementById('media-dropzone');
+    document.getElementById('media-upload-btn').addEventListener('click', () => fileInput.click());
+    dz.addEventListener('click', () => fileInput.click());
+    const uploadMany = async (files) => {
+      if (!files.length) return;
+      try {
+        for (const f of files) {
+          await uploadImageFile(f);
+        }
+        toast(`Uploaded ${files.length} image(s).`);
+        renderMediaLibrary();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+    fileInput.addEventListener('change', () => uploadMany(Array.from(fileInput.files)));
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('border-[#000000]'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('border-[#000000]'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('border-[#000000]');
+      uploadMany(Array.from(e.dataTransfer.files));
+    });
+
+    main.querySelectorAll('[data-copy-url]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        const url = btn.getAttribute('data-copy-url');
+        try {
+          await navigator.clipboard.writeText(url);
+          toast('Image URL copied.');
+        } catch {
+          toast(url, 'info');
+        }
+      })
+    );
+    main.querySelectorAll('[data-del-media]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete image?',
+          message: 'Posts referencing this file URL will show a broken image.',
+          confirmText: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/media/${btn.getAttribute('data-del-media')}`, { method: 'DELETE' });
+          toast('Image deleted.');
+          renderMediaLibrary();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      })
+    );
+  }
+
+  async function openMediaPicker(onSelect) {
+    const res = await api('/api/admin/media');
+    openModal(`
+      <div class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div class="bg-white rounded-3xl border-2 border-[#000000] max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col">
+          <div class="px-6 py-4 bg-[#000000] text-white flex items-center justify-between">
+            <h3 class="font-display font-extrabold text-base">Select or Upload Media</h3>
+            <button type="button" data-modal-close class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-5 overflow-y-auto twm-scroll space-y-4">
+            <div class="flex items-center gap-3">
+              <label class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold cursor-pointer hover:brightness-95">
+                + Upload New Image
+                <input type="file" id="picker-upload-input" accept="image/*" class="hidden" />
+              </label>
+              <span class="text-xs text-neutral-500">Click any image below to insert it.</span>
+            </div>
+            <div id="picker-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              ${
+                res.media.length
+                  ? res.media
+                      .map(
+                        (m) => `
+                      <button type="button" data-pick-item='${esc(JSON.stringify(m))}' class="rounded-xl border-2 border-neutral-200 hover:border-[#FFCC00] overflow-hidden text-left transition">
+                        <img src="${esc(m.url)}" alt="" class="w-full h-28 object-cover bg-[#F7F7F7]" />
+                        <div class="px-2.5 py-1.5 text-[11px] font-bold truncate">${esc(m.original_name)}</div>
+                      </button>`
+                      )
+                      .join('')
+                  : '<div class="col-span-full py-10 text-center text-xs text-neutral-500">No images uploaded yet.</div>'
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+    `);
+
+    document.getElementById('picker-upload-input').addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const media = await uploadImageFile(f);
+        closeModal();
+        onSelect(media);
+        toast('Image uploaded and selected.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    document.querySelectorAll('[data-pick-item]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const item = JSON.parse(btn.getAttribute('data-pick-item'));
+        closeModal();
+        onSelect(item);
+      })
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. SETTINGS & BACKUP VIEW
+  // --------------------------------------------------------------------------
+  async function renderSettings() {
+    setTopbar('Settings & Backup');
+    const res = await api('/api/admin/settings');
+    const st = res.settings;
+    const main = document.getElementById('cms-main');
+
+    main.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <form id="settings-form" class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
+          <h3 class="font-display font-extrabold text-base">Blog &amp; Pagination Settings</h3>
+          <div>
+            <label for="st-title" class="block text-xs font-bold text-neutral-600 mb-1">Blog Title</label>
+            <input id="st-title" type="text" value="${esc(st.blog_title || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+          </div>
+          <div>
+            <label for="st-tagline" class="block text-xs font-bold text-neutral-600 mb-1">Tagline</label>
+            <input id="st-tagline" type="text" value="${esc(st.blog_tagline || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label for="st-ppp" class="block text-xs font-bold text-neutral-600 mb-1">Posts Per Page (Insights)</label>
+              <input id="st-ppp" type="number" min="1" max="50" value="${esc(st.posts_per_page || '6')}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-bold" />
+            </div>
+            <div>
+              <label for="st-author" class="block text-xs font-bold text-neutral-600 mb-1">Default Author</label>
+              <input id="st-author" type="text" value="${esc(st.default_author || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label for="st-url" class="block text-xs font-bold text-neutral-600 mb-1">Production Site URL (for SEO canonicals)</label>
+            <input id="st-url" type="url" value="${esc(st.site_url || 'https://thinkwithm.com')}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+          </div>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold hover:brightness-95">Save Settings</button>
+        </form>
+
+        <div class="space-y-6">
+          <form id="pw-form" class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
+            <h3 class="font-display font-extrabold text-base">Change Admin Password</h3>
+            <div>
+              <label for="pw-current" class="block text-xs font-bold text-neutral-600 mb-1">Current Password</label>
+              <input id="pw-current" type="password" required class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+            </div>
+            <div>
+              <label for="pw-new" class="block text-xs font-bold text-neutral-600 mb-1">New Password (min 8 chars)</label>
+              <input id="pw-new" type="password" required minlength="8" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm" />
+            </div>
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold hover:opacity-90">Update Password</button>
+          </form>
+
+          <div class="bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
+            <h3 class="font-display font-extrabold text-base">Backup &amp; Restore</h3>
+            <p class="text-xs text-neutral-600">Export all categories, posts, and settings as JSON, or import a backup file.</p>
+            <div class="flex flex-wrap gap-3">
+              <a href="/api/admin/export" class="px-4 py-2.5 rounded-xl bg-[#000000] text-white text-xs font-extrabold inline-flex items-center gap-1.5">
+                <i data-lucide="download" class="w-4 h-4 text-[#FFCC00]"></i><span>Export JSON Backup</span>
+              </a>
+              <label class="px-4 py-2.5 rounded-xl border border-neutral-300 text-xs font-extrabold cursor-pointer hover:bg-neutral-100 inline-flex items-center gap-1.5">
+                <i data-lucide="upload" class="w-4 h-4"></i><span>Import JSON Backup</span>
+                <input id="import-json-input" type="file" accept="application/json" class="hidden" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    document.getElementById('settings-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          body: {
+            blog_title: document.getElementById('st-title').value.trim(),
+            blog_tagline: document.getElementById('st-tagline').value.trim(),
+            posts_per_page: Number(document.getElementById('st-ppp').value) || 6,
+            default_author: document.getElementById('st-author').value.trim(),
+            site_url: document.getElementById('st-url').value.trim(),
+          },
+        });
+        toast('Settings saved.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('pw-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/password', {
+          method: 'POST',
+          body: {
+            current_password: document.getElementById('pw-current').value,
+            new_password: document.getElementById('pw-new').value,
+          },
+        });
+        document.getElementById('pw-form').reset();
+        toast('Password updated.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('import-json-input').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        const res = await api('/api/admin/import', { method: 'POST', body: json });
+        toast(`Imported ${res.imported_posts} post(s).`);
+        await syncMeta();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Bootstrap
+  // --------------------------------------------------------------------------
+  document.addEventListener('DOMContentLoaded', async () => {
+    // Login form
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('login-error');
+      errBox.classList.add('hidden');
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value;
+      try {
+        const res = await api('/api/auth/login', { method: 'POST', body: { username, password } });
+        showApp(res.user);
+        await navigate('dashboard');
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      }
+    });
+
+    // Logout
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      try {
+        await api('/api/auth/logout', { method: 'POST' });
+      } catch {}
+      showLogin();
+    });
+
+    // Sidebar nav
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const view = btn.getAttribute('data-view');
+        const filterStatus = btn.getAttribute('data-filter-status');
+        navigate(view, { status: filterStatus || 'all', page: 1, tag: '' });
+      });
+    });
+    document.querySelectorAll('[data-action="new-post"]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate('editor', { postId: null }));
+    });
+
+    // Mobile sidebar
+    document.getElementById('sidebar-open').addEventListener('click', () => {
+      document.getElementById('cms-sidebar').classList.remove('-translate-x-full');
+      document.getElementById('sidebar-backdrop').classList.remove('hidden');
+    });
+    document.getElementById('sidebar-close').addEventListener('click', closeMobileSidebar);
+    document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+
+    // Keyboard Escape closes modal
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // Check existing session
+    try {
+      const me = await api('/api/auth/me');
+      if (me.authenticated) {
+        showApp(me.user);
+        await navigate('dashboard');
+      } else {
+        showLogin();
+      }
+    } catch {
+      showLogin();
+    }
+  });
+})();

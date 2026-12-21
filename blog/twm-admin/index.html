@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>ThinkWithM Blog CMS — Admin Studio</title>
+  <link rel="icon" href="/assets/thinkwithm-icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&family=Poppins:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/blog/twm-admin/admin.css" />
+</head>
+<body class="min-h-screen bg-[#F4F4F5] text-[#000000] selection:bg-[#FFCC00] selection:text-[#000000]">
+  <!-- Loading Splash -->
+  <div id="cms-loading" class="fixed inset-0 bg-[#000000] text-white flex flex-col items-center justify-center gap-4 z-50">
+    <img src="/assets/thinkwithm-icon.svg" alt="ThinkWithM" class="w-14 h-14 rounded-2xl" />
+    <div class="text-sm font-bold text-[#FFCC00] tracking-wide">Loading ThinkWithM Blog CMS…</div>
+  </div>
+
+  <!-- Login View -->
+  <div id="cms-login-view" class="hidden min-h-screen bg-[#000000] flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl border-2 border-[#FFCC00] shadow-2xl p-8 space-y-6">
+      <div class="flex items-center gap-3">
+        <img src="/assets/thinkwithm-icon.svg" alt="ThinkWithM" class="w-12 h-12 rounded-xl border border-neutral-200" />
+        <div>
+          <h1 class="font-display font-extrabold text-xl text-[#000000]">ThinkWithM CMS</h1>
+          <p class="text-xs text-neutral-600 font-semibold">Blog Admin Studio • <code>/blog/twm-admin</code></p>
+        </div>
+      </div>
+
+      <div id="login-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700"></div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="login-username" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-700 mb-1.5">Username</label>
+          <input id="login-username" type="text" required autocomplete="username" placeholder="admin"
+            class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000] focus:ring-2 focus:ring-[#FFCC00]" />
+        </div>
+        <div>
+          <label for="login-password" class="block text-xs font-extrabold uppercase tracking-wider text-neutral-700 mb-1.5">Password</label>
+          <input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter admin password"
+            class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-[#000000] focus:ring-2 focus:ring-[#FFCC00]" />
+        </div>
+        <button type="submit" id="login-submit"
+          class="w-full py-3.5 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition flex items-center justify-center gap-2">
+          <i data-lucide="log-in" class="w-4 h-4"></i>
+          <span>Sign In to CMS</span>
+        </button>
+      </form>
+
+      <div class="pt-3 border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500">
+        <a href="/insights.html" class="font-bold text-[#000000] hover:underline inline-flex items-center gap-1">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Back to Insights
+        </a>
+        <span>ThinkWithM Editorial</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Authenticated Admin Shell -->
+  <div id="cms-app" class="hidden min-h-screen flex">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="hidden fixed inset-0 bg-black/50 z-30 lg:hidden"></div>
+
+    <!-- Left Sidebar -->
+    <aside id="cms-sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[#000000] text-white flex flex-col shrink-0 -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="px-5 py-5 border-b border-neutral-800 flex items-center justify-between">
+        <a href="#dashboard" class="flex items-center gap-2.5">
+          <img src="/assets/thinkwithm-icon.svg" alt="ThinkWithM" class="w-9 h-9 rounded-xl" />
+          <div>
+            <div class="font-display font-extrabold text-sm leading-tight">ThinkWithM</div>
+            <div class="text-[11px] font-bold text-[#FFCC00]">Blog CMS Studio</div>
+          </div>
+        </a>
+        <button type="button" id="sidebar-close" class="lg:hidden p-1.5 rounded-lg text-neutral-400 hover:text-white" aria-label="Close sidebar">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="px-4 py-4">
+        <button type="button" data-action="new-post"
+          class="w-full py-2.5 px-4 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition flex items-center justify-center gap-2">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>New Blog Post</span>
+        </button>
+      </div>
+
+      <nav class="flex-1 px-3 space-y-1 overflow-y-auto twm-scroll" aria-label="CMS Navigation">
+        <button type="button" data-view="dashboard" class="twm-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i><span>Dashboard</span>
+        </button>
+        <button type="button" data-view="posts" class="twm-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <span class="flex items-center gap-3"><i data-lucide="file-text" class="w-4 h-4 shrink-0"></i><span>All Posts</span></span>
+          <span id="nav-count-all" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/10">0</span>
+        </button>
+        <button type="button" data-view="posts" data-filter-status="scheduled" class="twm-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <span class="flex items-center gap-3"><i data-lucide="calendar-clock" class="w-4 h-4 shrink-0"></i><span>Scheduled</span></span>
+          <span id="nav-count-scheduled" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/10">0</span>
+        </button>
+        <button type="button" data-view="posts" data-filter-status="draft" class="twm-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <span class="flex items-center gap-3"><i data-lucide="file-edit" class="w-4 h-4 shrink-0"></i><span>Drafts</span></span>
+          <span id="nav-count-draft" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/10">0</span>
+        </button>
+        <button type="button" data-view="posts" data-filter-status="published" class="twm-nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <span class="flex items-center gap-3"><i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i><span>Published</span></span>
+          <span id="nav-count-published" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/10">0</span>
+        </button>
+
+        <div class="pt-3 pb-1 px-3 text-[10px] font-extrabold uppercase tracking-widest text-neutral-500">Organise</div>
+        <button type="button" data-view="categories" class="twm-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <i data-lucide="folder-tree" class="w-4 h-4 shrink-0"></i><span>Categories</span>
+        </button>
+        <button type="button" data-view="tags" class="twm-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <i data-lucide="tags" class="w-4 h-4 shrink-0"></i><span>Tags</span>
+        </button>
+        <button type="button" data-view="media" class="twm-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <i data-lucide="image" class="w-4 h-4 shrink-0"></i><span>Media Library</span>
+        </button>
+
+        <div class="pt-3 pb-1 px-3 text-[10px] font-extrabold uppercase tracking-widest text-neutral-500">System</div>
+        <button type="button" data-view="settings" class="twm-nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-300 hover:bg-neutral-900 hover:text-white transition">
+          <i data-lucide="settings" class="w-4 h-4 shrink-0"></i><span>Settings &amp; Backup</span>
+        </button>
+      </nav>
+
+      <div class="p-4 border-t border-neutral-800 space-y-2">
+        <a href="/insights.html" target="_blank" rel="noopener"
+          class="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center justify-center gap-2 transition">
+          <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#FFCC00]"></i>
+          <span>View Live Insights</span>
+        </a>
+        <div class="flex items-center justify-between px-1 pt-1">
+          <div class="text-xs truncate">
+            <span class="text-neutral-400">Signed in as</span>
+            <strong id="sidebar-username" class="text-white block truncate">admin</strong>
+          </div>
+          <button type="button" id="logout-btn" title="Sign Out" class="p-2 rounded-lg text-neutral-400 hover:text-[#FFCC00] hover:bg-neutral-900 transition" aria-label="Sign Out">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Top Bar -->
+      <header class="sticky top-0 z-20 bg-white border-b border-neutral-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <button type="button" id="sidebar-open" class="lg:hidden p-2 rounded-xl border border-neutral-300 text-[#000000]" aria-label="Open menu">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <h2 id="topbar-title" class="font-display font-extrabold text-lg sm:text-xl text-[#000000] truncate">Dashboard</h2>
+        </div>
+        <div id="topbar-actions" class="flex items-center gap-2 shrink-0"></div>
+      </header>
+
+      <!-- Dynamic View Container -->
+      <main id="cms-main" class="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto"></main>
+    </div>
+  </div>
+
+  <!-- Reusable Modal Root (Media Picker, Post Preview, Confirm Dialog) -->
+  <div id="cms-modal-root"></div>
+
+  <!-- Toast Container -->
+  <div id="cms-toasts" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
+  <script src="/blog/twm-admin/admin.js"></script>
+</body>
+</html>

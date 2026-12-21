@@ -1,0 +1,12 @@
+data/
+uploads/
+__pycache__/
+*.db
+*.db-shm
+*.db-wal
+*.pyc
+.env
+.env.*
+!.env.example
+node_modules/
+.DS_Store

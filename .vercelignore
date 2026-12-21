@@ -1,0 +1,12 @@
+data/
+uploads/
+server.py
+*.db
+*.db-shm
+*.db-wal
+*.py
+__pycache__/
+.env
+.env.*
+!.env.example
+VERCEL_SUPABASE_SETUP.md

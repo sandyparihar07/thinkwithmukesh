@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Customised corporate digital marketing training workshops for teams, leadership, and educational institutions." />
+  <title>Corporate Training — ThinkWithM</title>
+  <link rel="icon" href="assets/thinkwithm-icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700&family=Open+Sans:wght@400;600&family=Poppins:wght@500;600;800&family=Roboto:wght@400;500&display=swap" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body data-page="corporate" class="min-h-screen bg-white text-[#000000] selection:bg-[#FFCC00] selection:text-[#000000]">
+  <div id="twm-header"></div>
+
+  <main class="py-14 md:py-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+      <div class="max-w-3xl space-y-4">
+        <span class="px-3 py-1 rounded-full bg-[#FFCC00] text-[#000000] text-xs font-extrabold uppercase">
+          Pillar 04 • Team Capability Building
+        </span>
+        <h1 class="text-3xl sm:text-5xl font-extrabold text-[#000000] leading-tight font-display">
+          Corporate Digital Marketing Training
+        </h1>
+        <p class="text-base sm:text-lg text-neutral-700 leading-relaxed">
+          Upskill your in-house marketing department, leadership team or educational
+          institution with practical, customised workshops tailored to your industry.
+        </p>
+      </div>
+
+      <div class="rounded-3xl bg-[#000000] text-white p-6 md:p-10 space-y-6">
+        <h2 class="text-2xl font-extrabold text-[#FFCC00]">
+          Configure Your Custom Corporate Workshop
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div>
+            <label for="corp-team-size" class="block text-xs font-bold uppercase text-neutral-400 mb-2">
+              1. Team Size
+            </label>
+            <select id="corp-team-size" class="w-full p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 text-sm text-white">
+              <option>5–10 Members</option>
+              <option selected>10–25 Members</option>
+              <option>25–50+ Members / Institution</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="corp-focus" class="block text-xs font-bold uppercase text-neutral-400 mb-2">
+              2. Primary Skill Track
+            </label>
+            <select id="corp-focus" class="w-full p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 text-sm text-white">
+              <option selected>AI-Powered Marketing &amp; SEO</option>
+              <option>Performance Marketing (Google &amp; Meta Ads)</option>
+              <option>B2B LinkedIn &amp; Social Media Strategy</option>
+              <option>Full-Funnel Digital Strategy &amp; GA4</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="corp-format" class="block text-xs font-bold uppercase text-neutral-400 mb-2">
+              3. Delivery Format
+            </label>
+            <select id="corp-format" class="w-full p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 text-sm text-white">
+              <option selected>2-Day Intensive Workshop</option>
+              <option>4-Week Practical Team Sprint</option>
+              <option>Executive Strategy Briefing</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-white/5 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div id="corp-blueprint-summary" class="text-sm text-neutral-200"></div>
+          <button
+            type="button"
+            id="corp-apply-btn"
+            class="px-5 py-2.5 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs uppercase tracking-wider shrink-0 hover:brightness-95 transition"
+          >
+            Apply to Form Below
+          </button>
+        </div>
+      </div>
+
+      <div id="corporate-enquiry-form" data-enquiry-form data-initial-journey="corporate"></div>
+    </div>
+  </main>
+
+  <div id="twm-footer"></div>
+
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="js/batti-views.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/corporate.js"></script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+/* ThinkWithM — Custom Animations, Typography & Accessibility Utilities */
+:root {
+  --brand-yellow: #FFCC00;
+  --brand-black: #000000;
+  --brand-white: #FFFFFF;
+  --brand-surface: #F7F7F7;
+  --font-display: 'Poppins', system-ui, sans-serif;
+  --font-heading: 'Montserrat', system-ui, sans-serif;
+  --font-body: 'Open Sans', 'Roboto', system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-body);
+  background-color: #ffffff;
+  color: #000000;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+/* Batti Sir's hero gestures: quiet inviting motion, a brief idea celebration,
+   and a small speaking bounce. These never alter the mascot's facial artwork. */
+@keyframes batti-invite {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(-1.2deg); }
+}
+@keyframes batti-celebrate {
+  0%, 100% { transform: translateY(0) scale(1); }
+  26% { transform: translateY(-8px) scale(1.025); }
+  52% { transform: translateY(0) scale(.995); }
+  73% { transform: translateY(-3px) scale(1); }
+}
+@keyframes batti-speaking {
+  0%, 100% { transform: translateY(0) rotate(-.5deg); }
+  50% { transform: translateY(-3px) rotate(.5deg); }
+}
+@keyframes batti-bulb-invite {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,204,0,.22); }
+  55% { box-shadow: 0 0 0 7px rgba(255,204,0,.18); }
+}
+.batti-hero-inviting {
+  transform-origin: 50% 90%;
+  animation: batti-invite 3.3s ease-in-out infinite;
+}
+.batti-hero-celebrating {
+  transform-origin: 50% 90%;
+  animation: batti-celebrate .86s ease-out both;
+}
+.batti-hero-speaking {
+  transform-origin: 50% 90%;
+  animation: batti-speaking .6s ease-in-out infinite;
+}
+.batti-bulb-invite {
+  animation: batti-bulb-invite 2.6s ease-in-out infinite;
+}
+
+/* Respect both OS-level prefers-reduced-motion and the header toggle */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .batti-hero-inviting,
+  .batti-hero-celebrating,
+  .batti-hero-speaking,
+  .batti-bulb-invite {
+    animation: none !important;
+  }
+}
+
+body.reduced-motion {
+  scroll-behavior: auto;
+}
+body.reduced-motion .batti-hero-inviting,
+body.reduced-motion .batti-hero-celebrating,
+body.reduced-motion .batti-hero-speaking,
+body.reduced-motion .batti-bulb-invite,
+body.reduced-motion .batti-glow-pulse {
+  animation: none !important;
+}
+body.reduced-motion .batti-transition {
+  transition: none !important;
+}
