@@ -271,8 +271,9 @@
               </button>
               <div
                 id="twm-offerings-menu"
-                class="hidden absolute left-0 mt-1 w-80 rounded-2xl bg-white border-2 border-[#000000] shadow-2xl p-2 space-y-1 z-50"
+                class="hidden absolute left-0 top-full pt-2 w-80 z-50"
               >
+                <div class="rounded-2xl bg-white border-2 border-[#000000] shadow-2xl p-2 space-y-1">
                 <a href="${PATH_PREFIX}consulting.html" class="w-full text-left p-3 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
                   <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0">
                     <i data-lucide="compass" class="w-4 h-4"></i>
@@ -309,6 +310,7 @@
                     <div class="text-xs text-neutral-600">Customised workshops for teams &amp; institutions</div>
                   </div>
                 </a>
+                </div>
               </div>
             </div>
 
@@ -365,17 +367,31 @@
       }
     `;
 
-    // Bind Offerings Dropdown (hover + click + outside click + Escape)
+    // Bind Offerings Dropdown (hover with bridge + grace delay + click + outside click + Escape)
     const wrap = document.getElementById('twm-offerings-wrap');
     const btn = document.getElementById('twm-offerings-btn');
     const menu = document.getElementById('twm-offerings-menu');
+    let closeTimer = null;
+    const clearCloseTimer = () => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+    };
     const setDropdown = (open) => {
+      clearCloseTimer();
       if (!menu || !btn) return;
       menu.classList.toggle('hidden', !open);
       btn.setAttribute('aria-expanded', String(open));
     };
+    const scheduleClose = () => {
+      clearCloseTimer();
+      closeTimer = window.setTimeout(() => setDropdown(false), 180);
+    };
     wrap?.addEventListener('mouseenter', () => setDropdown(true));
-    wrap?.addEventListener('mouseleave', () => setDropdown(false));
+    wrap?.addEventListener('mouseleave', scheduleClose);
+    menu?.addEventListener('mouseenter', () => setDropdown(true));
+    menu?.addEventListener('mouseleave', scheduleClose);
     btn?.addEventListener('click', (e) => {
       e.stopPropagation();
       const isOpen = !menu.classList.contains('hidden');
@@ -383,6 +399,9 @@
     });
     document.addEventListener('click', (e) => {
       if (wrap && !wrap.contains(e.target)) setDropdown(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') setDropdown(false);
     });
 
     // Bind Mobile Drawer
