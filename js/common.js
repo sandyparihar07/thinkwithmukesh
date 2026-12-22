@@ -215,17 +215,10 @@
       `px-3.5 py-2 rounded-xl text-sm font-bold transition ${
         isActive ? 'bg-[#000000] text-[#FFCC00]' : 'text-neutral-800 hover:bg-[#F7F7F7]'
       }`;
-
-    const mobileItems = [
-      { id: 'home', label: 'Home' },
-      { id: 'about', label: 'About & Founder' },
-      { id: 'consulting', label: '01. Business Growth & Consulting' },
-      { id: 'services', label: '02. Digital Marketing Services' },
-      { id: 'course', label: '03. Digital Marketing Training' },
-      { id: 'corporate', label: '04. Corporate Training' },
-      { id: 'insights', label: 'Knowledge Hub & Gyaan' },
-      { id: 'contact', label: 'Contact & Enquiries' },
-    ];
+    const mobileNavClass = (isActive) =>
+      `block w-full text-left px-4 py-3 rounded-xl text-sm font-bold transition ${
+        isActive ? 'bg-[#000000] text-[#FFCC00]' : 'text-[#000000] hover:bg-[#F7F7F7]'
+      }`;
 
     headerMount.innerHTML = `
       <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-neutral-200">
@@ -332,28 +325,109 @@
           <button
             type="button"
             id="twm-mobile-toggle"
-            class="lg:hidden p-2.5 rounded-xl border border-neutral-300 text-[#000000]"
-            aria-label="Toggle navigation menu"
+            class="lg:hidden inline-flex items-center justify-center p-2.5 rounded-xl border border-neutral-300 text-[#000000] hover:border-[#000000] transition"
+            aria-label="Open navigation menu"
             aria-expanded="false"
+            aria-controls="twm-mobile-drawer"
           >
-            <i data-lucide="menu" class="w-5 h-5" id="twm-mobile-icon-open"></i>
-            <i data-lucide="x" class="w-5 h-5 hidden" id="twm-mobile-icon-close"></i>
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- Mobile Drawer Backdrop (outside sticky header so z-index & fixed work everywhere) -->
+      <div
+        id="twm-mobile-backdrop"
+        class="hidden lg:hidden fixed inset-0 bg-black/55 backdrop-blur-xs z-50"
+        aria-hidden="true"
+      ></div>
+
+      <!-- Mobile Slide-Over Drawer (matches Desktop Menu structure + Offerings Accordion + CTA) -->
+      <aside
+        id="twm-mobile-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mobile Navigation"
+        class="hidden lg:hidden fixed top-0 right-0 bottom-0 w-[88vw] max-w-[340px] bg-white z-50 shadow-2xl border-l-2 border-[#000000] flex flex-col"
+      >
+        <div class="flex items-center justify-between px-4 py-3 border-b border-neutral-200 shrink-0">
+          <a href="${PATH_PREFIX}index.html" class="inline-flex items-center gap-2.5" aria-label="ThinkWithM Home">
+            ${logoMarkup('compactIcon', 'sm')}
+            <span class="font-display font-extrabold text-sm text-[#000000]">ThinkWithM</span>
+          </a>
+          <button
+            type="button"
+            id="twm-mobile-close"
+            class="inline-flex items-center justify-center p-2 rounded-xl border border-neutral-300 text-[#000000] hover:bg-[#F7F7F7] transition"
+            aria-label="Close navigation menu"
+          >
+            <i data-lucide="x" class="w-5 h-5"></i>
           </button>
         </div>
 
-        <!-- Mobile Drawer -->
-        <div id="twm-mobile-drawer" class="hidden lg:hidden bg-white border-t border-neutral-200 px-4 py-5 space-y-2 shadow-xl">
-          ${mobileItems
-            .map((item) => {
-              const href = DATA.PAGE_FILES[item.id];
-              const active = activePage === item.id;
-              return `<a href="${PATH_PREFIX}${href}" class="block w-full text-left px-4 py-3 rounded-xl text-sm font-bold ${
-                active ? 'bg-[#000000] text-[#FFCC00]' : 'text-[#000000] hover:bg-[#F7F7F7]'
-              }">${escapeHtml(item.label)}</a>`;
-            })
-            .join('')}
+        <nav class="flex-1 overflow-y-auto px-4 py-4 space-y-1.5" aria-label="Mobile Primary Navigation">
+          <a href="${PATH_PREFIX}index.html" class="${mobileNavClass(activePage === 'home')}">Home</a>
+          <a href="${PATH_PREFIX}about.html" class="${mobileNavClass(activePage === 'about')}">About &amp; Founder</a>
+
+          <!-- Offerings Expandable Accordion (mirrors Desktop Dropdown) -->
+          <div>
+            <button
+              type="button"
+              id="twm-mobile-offerings-btn"
+              aria-expanded="${isOffering ? 'true' : 'false'}"
+              aria-controls="twm-mobile-offerings-panel"
+              class="w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition ${
+                isOffering ? 'bg-[#000000] text-[#FFCC00]' : 'text-[#000000] hover:bg-[#F7F7F7]'
+              }"
+            >
+              <span>Offerings</span>
+              <i data-lucide="chevron-down" id="twm-mobile-offerings-chevron" class="w-4 h-4 transition-transform ${isOffering ? 'rotate-180' : ''}"></i>
+            </button>
+            <div id="twm-mobile-offerings-panel" class="${isOffering ? '' : 'hidden'} mt-1.5 pl-2 space-y-1">
+              <a href="${PATH_PREFIX}consulting.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'consulting' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0"><i data-lucide="compass" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">Business Growth &amp; Consulting</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Turn business chaos into structured growth</div>
+                </div>
+              </a>
+              <a href="${PATH_PREFIX}services.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'services' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">Digital Marketing Services</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Strategy-led SEO, PPC, Social &amp; Analytics</div>
+                </div>
+              </a>
+              <a href="${PATH_PREFIX}course.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'course' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#FFCC00] text-[#000000] shrink-0"><i data-lucide="graduation-cap" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">Digital Marketing Training</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Live projects &amp; mentorship for career mastery</div>
+                </div>
+              </a>
+              <a href="${PATH_PREFIX}corporate.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'corporate' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0"><i data-lucide="users" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">Corporate Training</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Customised workshops for teams &amp; institutions</div>
+                </div>
+              </a>
+            </div>
+          </div>
+
+          <a href="${PATH_PREFIX}insights.html" class="${mobileNavClass(activePage === 'insights')}">Knowledge Hub</a>
+          <a href="${PATH_PREFIX}contact.html" class="${mobileNavClass(activePage === 'contact')}">Contact</a>
+        </nav>
+
+        <div class="p-4 border-t border-neutral-200 bg-[#F7F7F7] shrink-0">
+          <a
+            href="${PATH_PREFIX}contact.html?journey=consulting"
+            class="block w-full text-center px-5 py-3 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition shadow-sm"
+          >
+            Book Consultation
+          </a>
         </div>
-      </header>
+      </aside>
       ${
         activePage !== 'home'
           ? `<div class="bg-[#F7F7F7] border-b border-neutral-200 px-4 sm:px-6 lg:px-8 py-3">
@@ -404,17 +478,73 @@
       if (e.key === 'Escape') setDropdown(false);
     });
 
-    // Bind Mobile Drawer
+    // Bind Mobile Slide-Over Drawer (scroll lock + backdrop + Escape + link tap + resize)
     const mobileBtn = document.getElementById('twm-mobile-toggle');
+    const mobileCloseBtn = document.getElementById('twm-mobile-close');
+    const mobileBackdrop = document.getElementById('twm-mobile-backdrop');
     const drawer = document.getElementById('twm-mobile-drawer');
-    const iconOpen = document.getElementById('twm-mobile-icon-open');
-    const iconClose = document.getElementById('twm-mobile-icon-close');
-    mobileBtn?.addEventListener('click', () => {
-      const willOpen = drawer.classList.contains('hidden');
-      drawer.classList.toggle('hidden', !willOpen);
-      mobileBtn.setAttribute('aria-expanded', String(willOpen));
-      iconOpen.classList.toggle('hidden', willOpen);
-      iconClose.classList.toggle('hidden', !willOpen);
+    const mobileOfferingsBtn = document.getElementById('twm-mobile-offerings-btn');
+    const mobileOfferingsPanel = document.getElementById('twm-mobile-offerings-panel');
+    const mobileOfferingsChevron = document.getElementById('twm-mobile-offerings-chevron');
+
+    let mobileOpen = false;
+    let savedScrollY = 0;
+    const setMobileDrawer = (open) => {
+      const nextOpen = Boolean(open);
+      if (!drawer || !mobileBackdrop || !mobileBtn || nextOpen === mobileOpen) return;
+      mobileOpen = nextOpen;
+      drawer.classList.toggle('hidden', !mobileOpen);
+      mobileBackdrop.classList.toggle('hidden', !mobileOpen);
+      if (mobileOpen) {
+        savedScrollY = window.scrollY || window.pageYOffset || 0;
+        document.documentElement.classList.add('mobile-menu-open');
+        document.body.classList.add('mobile-menu-open');
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${savedScrollY}px`;
+        document.body.style.left = '0';
+        document.body.style.right = '0';
+        document.body.style.width = '100%';
+      } else {
+        document.documentElement.classList.remove('mobile-menu-open');
+        document.body.classList.remove('mobile-menu-open');
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.left = '';
+        document.body.style.right = '';
+        document.body.style.width = '';
+        const prevBehavior = document.documentElement.style.scrollBehavior;
+        document.documentElement.style.scrollBehavior = 'auto';
+        window.scrollTo(0, savedScrollY);
+        document.documentElement.style.scrollBehavior = prevBehavior;
+      }
+      mobileBtn.setAttribute('aria-expanded', String(mobileOpen));
+      mobileBtn.setAttribute('aria-label', mobileOpen ? 'Close navigation menu' : 'Open navigation menu');
+      mobileBtn.innerHTML = mobileOpen
+        ? '<i data-lucide="x" class="w-5 h-5"></i>'
+        : '<i data-lucide="menu" class="w-5 h-5"></i>';
+      refreshIcons(mobileBtn);
+    };
+
+    mobileBackdrop?.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+    mobileBackdrop?.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+    mobileBtn?.addEventListener('click', () => setMobileDrawer(!mobileOpen));
+    mobileCloseBtn?.addEventListener('click', () => setMobileDrawer(false));
+    mobileBackdrop?.addEventListener('click', () => setMobileDrawer(false));
+    drawer?.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => setMobileDrawer(false));
+    });
+    mobileOfferingsBtn?.addEventListener('click', () => {
+      const willExpand = mobileOfferingsPanel.classList.contains('hidden');
+      mobileOfferingsPanel.classList.toggle('hidden', !willExpand);
+      mobileOfferingsBtn.setAttribute('aria-expanded', String(willExpand));
+      mobileOfferingsChevron?.classList.toggle('rotate-180', willExpand);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && mobileOpen) setMobileDrawer(false);
+    });
+    window.addEventListener('resize', () => {
+      if (window.innerWidth >= 1024 && mobileOpen) setMobileDrawer(false);
     });
   }
 
@@ -428,7 +558,7 @@
 
     footerMount.innerHTML = `
       <footer class="bg-[#000000] text-white border-t border-neutral-800">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-24">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-32 sm:pb-28 lg:pb-24">
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10">
             <div class="lg:col-span-4 space-y-4">
               ${logoMarkup('darkBg', 'md')}
@@ -786,9 +916,9 @@
                 <button
                   type="button"
                   data-whatsapp-fill
-                  class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-neutral-300 text-xs font-bold text-[#000000] hover:bg-[#F7F7F7] transition"
+                  class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-neutral-300 text-xs font-bold text-[#000000] hover:bg-[#F7F7F7] transition text-center"
                 >
-                  <i data-lucide="message-square" class="w-4 h-4 text-[#000000]"></i>
+                  <i data-lucide="message-square" class="w-4 h-4 text-[#000000] shrink-0"></i>
                   <span>WhatsApp Enquiry ([Add Official Number])</span>
                 </button>
               </div>

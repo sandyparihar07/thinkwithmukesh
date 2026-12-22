@@ -1020,7 +1020,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       fwCard.innerHTML = `
         <div class="lg:col-span-7 space-y-4">
-          <span class="px-3 py-1 rounded-full bg-[#FFCC00] text-[#000000] text-xs font-extrabold">
+          <span class="inline-block px-3 py-1 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold leading-snug">
             ${TWM.escapeHtml(fw.context)}
           </span>
           <h3 class="text-2xl font-extrabold text-[#000000]">${TWM.escapeHtml(fw.title)}</h3>

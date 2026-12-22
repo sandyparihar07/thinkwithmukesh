@@ -63,12 +63,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     container.innerHTML = `
       <article class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <header class="space-y-5">
-          <div class="flex flex-wrap items-center gap-2.5 text-xs font-bold">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-bold">
             <a href="/insights.html?category=${encodeURIComponent(post.category_slug)}" class="px-3 py-1 rounded-full bg-[#FFCC00] text-[#000000] hover:brightness-95">${esc(post.category_name)}</a>
-            <span class="text-neutral-500">${esc(post.read_time)}</span>
-            ${pubDate ? `<span class="text-neutral-400">•</span><span class="text-neutral-500">${esc(pubDate)}</span>` : ''}
-            <span class="text-neutral-400">•</span>
-            <span class="text-neutral-500 inline-flex items-center gap-1"><i data-lucide="eye" class="w-3.5 h-3.5"></i>${post.views} view${post.views === 1 ? '' : 's'}</span>
+            <span class="text-neutral-500 whitespace-nowrap">${esc(post.read_time)}</span>
+            ${pubDate ? `<span class="text-neutral-500 whitespace-nowrap">${esc(pubDate)}</span>` : ''}
+            <span class="text-neutral-500 inline-flex items-center gap-1 whitespace-nowrap"><i data-lucide="eye" class="w-3.5 h-3.5"></i>${post.views} view${post.views === 1 ? '' : 's'}</span>
           </div>
 
           <h1 class="font-display text-3xl sm:text-5xl font-extrabold text-[#000000] leading-tight">${esc(post.title)}</h1>

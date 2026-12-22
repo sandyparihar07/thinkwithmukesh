@@ -355,7 +355,7 @@ window.THINKWITHM_DATA = {
     student: {
       label: 'Digital Marketing Training',
       badge: 'Students & Professionals',
-      rolePlaceholder: 'Current Status (e.g., Graduate, Working Professional, Freelancer)',
+      rolePlaceholder: 'e.g., Graduate, Working Pro, Freelancer',
       goalPlaceholder:
         'Which skills are you most eager to master? (SEO, Ads, AI, Full Course...)',
       cta: 'Request Syllabus & Counselling',
@@ -363,7 +363,7 @@ window.THINKWITHM_DATA = {
     consulting: {
       label: 'Business Consulting',
       badge: 'Founders & Business Owners',
-      rolePlaceholder: 'Company / Website URL (e.g., www.yourbusiness.com)',
+      rolePlaceholder: 'Company or Website URL',
       goalPlaceholder: 'Briefly describe your current marketing or growth challenge...',
       cta: 'Request Strategy Consultation',
     },

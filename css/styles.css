@@ -88,3 +88,14 @@ body.reduced-motion .batti-glow-pulse {
 body.reduced-motion .batti-transition {
   transition: none !important;
 }
+
+/* Lock background scroll cleanly when the mobile navigation drawer is open */
+html.mobile-menu-open,
+body.mobile-menu-open {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+#twm-mobile-drawer {
+  overscroll-behavior: contain;
+}
