@@ -12,6 +12,7 @@ import {
   SESSION_TTL_HOURS,
   buildSessionCookie,
   ensureInitialAdmin,
+  escapeHtml,
   estimateReadTime,
   extFromFilenameOrMime,
   formatPost,
@@ -364,6 +365,149 @@ export default async function handler(req, res) {
         .map((r) => formatPost(r, false));
 
       return sendJson(res, { post: formatPost(row, true), related });
+    }
+
+    // ------------------------------------------------------------------
+    // PUBLIC ENQUIRY SUBMISSION (Saves to Supabase + Sends via Resend)
+    // ------------------------------------------------------------------
+    if (path === '/api/enquiries' && method === 'POST') {
+      const body = await readJsonBody(req);
+      // Silent honeypot drop for bots
+      if (String(body.company_website_field || '').trim()) {
+        return sendJson(res, { ok: true }, 200);
+      }
+
+      const full_name = String(body.full_name || '').trim();
+      const email = String(body.email || '').trim();
+      const phone = String(body.phone || '').trim();
+      const organisation_or_role = String(body.organisation_or_role || '').trim();
+      const goal = String(body.goal || '').trim();
+      const page_url = String(body.page_url || '').trim().slice(0, 200);
+      const validJourneys = new Set(['consulting', 'services', 'student', 'corporate']);
+      const journey = validJourneys.has(body.journey) ? body.journey : 'consulting';
+
+      if (full_name.length < 2) return sendJson(res, { error: 'Please enter your full name.' }, 400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(res, { error: 'Please enter a valid email address.' }, 400);
+      }
+      if (phone.replace(/\D/g, '').length < 8) {
+        return sendJson(res, { error: 'Please enter a valid phone or WhatsApp number.' }, 400);
+      }
+      if (!goal) return sendJson(res, { error: 'Please share a brief note about your objective.' }, 400);
+
+      const journeyLabels = {
+        consulting: 'Business Consulting',
+        services: 'Marketing Services',
+        student: 'Digital Marketing Training',
+        corporate: 'Corporate Training',
+      };
+      const trackLabel = journeyLabels[journey];
+      const now = utcNowIso();
+
+      // 1. Save to Supabase Postgres first so zero leads are ever lost
+      const { data: savedRow, error: insErr } = await supabase
+        .from('enquiries')
+        .insert({
+          journey,
+          full_name,
+          email,
+          phone,
+          organisation_or_role,
+          goal,
+          page_url,
+          status: 'new',
+          notes: '',
+          email_sent: false,
+          email_error: '',
+          created_at: now,
+          updated_at: now,
+        })
+        .select('id')
+        .single();
+      if (insErr) throw insErr;
+
+      // 2. Send instant email notification via Resend REST API (reply_to = visitor)
+      const resendKey = (process.env.RESEND_API_KEY || '').trim();
+      const toRaw = (process.env.ENQUIRY_TO_EMAIL || '').trim();
+      const fromEmail = (process.env.ENQUIRY_FROM_EMAIL || 'ThinkWithM Website <hello@thinkwithm.com>').trim();
+
+      let emailSent = false;
+      let emailError = '';
+
+      if (resendKey && toRaw) {
+        const recipients = toRaw.split(',').map((s) => s.trim()).filter(Boolean);
+        const subject = `New ${trackLabel} Enquiry — ${full_name}`;
+        const htmlBody = `
+          <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:2px solid #000000;border-radius:16px;overflow:hidden">
+            <div style="background:#000000;color:#ffffff;padding:20px 24px">
+              <div style="color:#FFCC00;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase">ThinkWithM Website Enquiry</div>
+              <h2 style="margin:6px 0 0;font-size:20px;color:#ffffff">${escapeHtml(trackLabel)}</h2>
+            </div>
+            <div style="padding:24px;font-size:14px;line-height:1.6;color:#111111">
+              <table style="width:100%;border-collapse:collapse">
+                <tr><td style="padding:6px 0;font-weight:bold;width:150px;color:#555">Name</td><td style="padding:6px 0">${escapeHtml(full_name)}</td></tr>
+                <tr><td style="padding:6px 0;font-weight:bold;color:#555">Email</td><td style="padding:6px 0"><a href="mailto:${escapeHtml(email)}" style="color:#000;font-weight:bold">${escapeHtml(email)}</a></td></tr>
+                <tr><td style="padding:6px 0;font-weight:bold;color:#555">Phone / WhatsApp</td><td style="padding:6px 0"><a href="tel:${escapeHtml(phone)}" style="color:#000;font-weight:bold">${escapeHtml(phone)}</a></td></tr>
+                ${organisation_or_role ? `<tr><td style="padding:6px 0;font-weight:bold;color:#555">Role / Org</td><td style="padding:6px 0">${escapeHtml(organisation_or_role)}</td></tr>` : ''}
+                ${page_url ? `<tr><td style="padding:6px 0;font-weight:bold;color:#555">Page</td><td style="padding:6px 0">${escapeHtml(page_url)}</td></tr>` : ''}
+              </table>
+              <div style="margin-top:16px;padding:16px;background:#F7F7F7;border-left:4px solid #FFCC00;border-radius:0 8px 8px 0">
+                <div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#555;margin-bottom:6px">Objective / Message</div>
+                <div style="white-space:pre-wrap">${escapeHtml(goal)}</div>
+              </div>
+              <p style="margin-top:18px;font-size:12px;color:#666">Hit <strong>Reply</strong> in Gmail to respond directly to ${escapeHtml(email)}.</p>
+            </div>
+          </div>
+        `;
+        const textBody = [
+          `New ThinkWithM Enquiry (${trackLabel})`,
+          `Name: ${full_name}`,
+          `Email: ${email}`,
+          `Phone / WhatsApp: ${phone}`,
+          organisation_or_role ? `Role / Organisation: ${organisation_or_role}` : '',
+          page_url ? `Page: ${page_url}` : '',
+          '',
+          `Message:`,
+          goal,
+        ].filter(Boolean).join('\n');
+
+        try {
+          const mailRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${resendKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: fromEmail,
+              to: recipients,
+              reply_to: email,
+              subject,
+              html: htmlBody,
+              text: textBody,
+            }),
+          });
+          if (mailRes.ok) {
+            emailSent = true;
+          } else {
+            const errTxt = await mailRes.text();
+            emailError = `Resend ${mailRes.status}: ${errTxt.slice(0, 240)}`;
+          }
+        } catch (mailErr) {
+          emailError = mailErr.message || 'Email send failed';
+        }
+      } else {
+        emailError = 'RESEND_API_KEY or ENQUIRY_TO_EMAIL not configured.';
+      }
+
+      if (savedRow?.id) {
+        await supabase
+          .from('enquiries')
+          .update({ email_sent: emailSent, email_error: emailError, updated_at: utcNowIso() })
+          .eq('id', savedRow.id);
+      }
+
+      return sendJson(res, { ok: true, id: savedRow?.id, email_sent: emailSent }, 201);
     }
 
     // ------------------------------------------------------------------
@@ -899,6 +1043,98 @@ export default async function handler(req, res) {
         imported += 1;
       }
       return sendJson(res, { ok: true, imported_posts: imported });
+    }
+
+    // ------------------------------------------------------------------
+    // ADMIN ENQUIRIES / LEADS ROUTES
+    // ------------------------------------------------------------------
+    if (path === '/api/admin/enquiries' && method === 'GET') {
+      const status = (qs.status || 'all').trim();
+      const search = (qs.q || '').trim();
+      const page = Math.max(1, parseInt(qs.page || '1', 10) || 1);
+      const limit = Math.max(1, Math.min(100, parseInt(qs.limit || '20', 10) || 20));
+
+      const [{ count: cAll }, { count: cNew }, { count: cContacted }, { count: cClosed }] = await Promise.all([
+        supabase.from('enquiries').select('id', { count: 'exact', head: true }),
+        supabase.from('enquiries').select('id', { count: 'exact', head: true }).eq('status', 'new'),
+        supabase.from('enquiries').select('id', { count: 'exact', head: true }).eq('status', 'contacted'),
+        supabase.from('enquiries').select('id', { count: 'exact', head: true }).eq('status', 'closed'),
+      ]);
+
+      let query = supabase.from('enquiries').select('*', { count: 'exact' });
+      if (['new', 'contacted', 'closed'].includes(status)) query = query.eq('status', status);
+      if (search) {
+        const safe = search.replace(/[%_,]/g, ' ');
+        query = query.or(`full_name.ilike.%${safe}%,email.ilike.%${safe}%,phone.ilike.%${safe}%,goal.ilike.%${safe}%`);
+      }
+      query = query.order('created_at', { ascending: false });
+      const from = (page - 1) * limit;
+      const to = from + limit - 1;
+      const { data: rows, count, error } = await query.range(from, to);
+      if (error) throw error;
+      const total = count || 0;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return sendJson(res, {
+        enquiries: rows || [],
+        counts: { all: cAll || 0, new: cNew || 0, contacted: cContacted || 0, closed: cClosed || 0 },
+        pagination: {
+          page: Math.min(page, totalPages),
+          limit,
+          total,
+          total_pages: totalPages,
+          has_prev: page > 1,
+          has_next: page < totalPages,
+        },
+      });
+    }
+
+    if (path === '/api/admin/enquiries/export' && method === 'GET') {
+      const { data: rows, error } = await supabase
+        .from('enquiries')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['ID', 'Date', 'Track', 'Name', 'Email', 'Phone', 'Role/Org', 'Page', 'Status', 'Email Sent', 'Message', 'Notes'];
+      const lines = [
+        header.join(','),
+        ...(rows || []).map((r) =>
+          [
+            r.id, r.created_at, r.journey, r.full_name, r.email, r.phone,
+            r.organisation_or_role, r.page_url, r.status, r.email_sent ? 'Yes' : 'No',
+            r.goal, r.notes,
+          ].map(csvEsc).join(',')
+        ),
+      ];
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="thinkwithm-enquiries.csv"');
+      res.end(lines.join('\n'));
+      return;
+    }
+
+    const enqMatch = path.match(/^\/api\/admin\/enquiries\/(\d+)$/);
+    if (enqMatch) {
+      const eid = Number(enqMatch[1]);
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const updates = { updated_at: utcNowIso() };
+        if (['new', 'contacted', 'closed'].includes(body.status)) updates.status = body.status;
+        if ('notes' in body) updates.notes = String(body.notes || '').trim();
+        const { data: row, error } = await supabase
+          .from('enquiries')
+          .update(updates)
+          .eq('id', eid)
+          .select('*')
+          .single();
+        if (error) return sendJson(res, { error: 'Enquiry not found.' }, 404);
+        return sendJson(res, { enquiry: row });
+      }
+      if (method === 'DELETE') {
+        const { error } = await supabase.from('enquiries').delete().eq('id', eid);
+        if (error) throw error;
+        return sendJson(res, { ok: true });
+      }
     }
 
     return sendJson(res, { error: 'Endpoint not found.' }, 404);

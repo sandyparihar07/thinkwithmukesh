@@ -967,7 +967,7 @@
             }
           });
 
-          formEl.addEventListener('submit', (e) => {
+          formEl.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (formData.honeypot) return;
             const nextErrors = {};
@@ -988,8 +988,52 @@
               render();
               return;
             }
-            submitted = true;
-            render();
+
+            const submitBtn = formEl.querySelector('button[type="submit"]');
+            const prevHtml = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) {
+              submitBtn.disabled = true;
+              submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
+              submitBtn.innerHTML = '<span>Sending…</span>';
+            }
+
+            try {
+              const res = await fetch('/api/enquiries', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  journey,
+                  full_name: formData.fullName.trim(),
+                  email: formData.email.trim(),
+                  phone: formData.phone.trim(),
+                  organisation_or_role: formData.organisationOrRole.trim(),
+                  goal: formData.goal.trim(),
+                  page_url: window.location.pathname || '/',
+                  company_website_field: formData.honeypot,
+                }),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                throw new Error(data.error || 'Could not submit your enquiry right now. Please try WhatsApp or email hello@thinkwithm.com.');
+              }
+              submitted = true;
+              render();
+            } catch (err) {
+              errors = { form: err.message || 'Submission failed. Please try again or reach out via WhatsApp.' };
+              if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+                submitBtn.innerHTML = prevHtml;
+              }
+              let errBox = formEl.querySelector('[data-form-error]');
+              if (!errBox) {
+                errBox = document.createElement('div');
+                errBox.setAttribute('data-form-error', '');
+                errBox.className = 'p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700';
+                formEl.prepend(errBox);
+              }
+              errBox.textContent = errors.form;
+            }
           });
         }
       }

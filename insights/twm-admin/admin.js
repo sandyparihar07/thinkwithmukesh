@@ -321,7 +321,8 @@
       } else if (view === 'editor') {
         await ensureMetaLoaded();
         await renderEditor(opts.postId ?? null);
-      } else if (view === 'categories') await renderCategories();
+      } else if (view === 'enquiries') await renderEnquiries(opts);
+      else if (view === 'categories') await renderCategories();
       else if (view === 'tags') await renderTags();
       else if (view === 'media') await renderMediaLibrary();
       else if (view === 'settings') await renderSettings();
@@ -1615,6 +1616,233 @@
         </div>
       `);
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // 3B. ENQUIRIES / LEADS VIEW
+  // --------------------------------------------------------------------------
+  async function renderEnquiries(opts = {}) {
+    const status = opts.status || state.enqStatus || 'all';
+    const q = opts.q !== undefined ? opts.q : (state.enqQuery || '');
+    const page = opts.page || state.enqPage || 1;
+    state.enqStatus = status;
+    state.enqQuery = q;
+    state.enqPage = page;
+
+    setTopbar(
+      'Enquiries & Leads',
+      `<a href="/api/admin/enquiries/export" class="px-4 py-2 rounded-xl bg-[#000000] text-[#FFCC00] font-extrabold text-xs hover:opacity-90 inline-flex items-center gap-1.5">
+        <i data-lucide="download" class="w-4 h-4"></i><span>Export CSV</span>
+      </a>`
+    );
+
+    const qs = new URLSearchParams({ status, page: String(page), limit: '20' });
+    if (q) qs.set('q', q);
+    const main = document.getElementById('cms-main');
+
+    let data;
+    try {
+      data = await api(`/api/admin/enquiries?${qs.toString()}`);
+    } catch (err) {
+      main.innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-sm text-amber-900 space-y-2">
+        <div class="font-extrabold">Enquiries table not found yet</div>
+        <p>${esc(err.message)}</p>
+        <p class="text-xs">Run <code>supabase/migration_enquiries.sql</code> in Supabase SQL Editor, then refresh this tab.</p>
+      </div>`;
+      return;
+    }
+
+    const badge = document.getElementById('nav-count-enquiries');
+    if (badge) {
+      badge.textContent = data.counts.new;
+      badge.classList.toggle('hidden', !data.counts.new);
+    }
+
+    const trackNames = {
+      consulting: 'Business Consulting',
+      services: 'Marketing Services',
+      student: 'Digital Marketing Training',
+      corporate: 'Corporate Training',
+    };
+    const tabCls = (st) =>
+      `px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
+        status === st ? 'bg-[#000000] text-[#FFCC00]' : 'bg-white text-neutral-700 border border-neutral-200 hover:border-[#000000]'
+      }`;
+
+    main.innerHTML = `
+      <div class="space-y-5">
+        <div class="bg-white rounded-2xl border border-neutral-200 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-enq-tab="all" class="${tabCls('all')}">All (${data.counts.all})</button>
+            <button type="button" data-enq-tab="new" class="${tabCls('new')}">New (${data.counts.new})</button>
+            <button type="button" data-enq-tab="contacted" class="${tabCls('contacted')}">Contacted (${data.counts.contacted})</button>
+            <button type="button" data-enq-tab="closed" class="${tabCls('closed')}">Closed (${data.counts.closed})</button>
+          </div>
+          <div class="flex gap-2 w-full sm:w-auto">
+            <input id="enq-search" type="search" value="${esc(q)}" placeholder="Search name, email, phone…"
+              class="flex-1 sm:w-64 px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-[#000000]" />
+            <button type="button" id="enq-search-btn" class="px-3.5 py-2 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold">Search</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-[#F7F7F7] text-[11px] uppercase tracking-wider text-neutral-500 border-b border-neutral-200">
+                <tr>
+                  <th class="px-5 py-3 font-extrabold">Lead</th>
+                  <th class="px-4 py-3 font-extrabold">Track</th>
+                  <th class="px-4 py-3 font-extrabold">Message</th>
+                  <th class="px-4 py-3 font-extrabold">Email Alert</th>
+                  <th class="px-4 py-3 font-extrabold">Status</th>
+                  <th class="px-5 py-3 text-right font-extrabold">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100">
+                ${
+                  data.enquiries.length
+                    ? data.enquiries
+                        .map(
+                          (enq) => `
+                        <tr class="hover:bg-neutral-50 align-top">
+                          <td class="px-5 py-3.5 min-w-[200px]">
+                            <div class="font-extrabold text-[#000000]">${esc(enq.full_name)}</div>
+                            <a href="mailto:${encodeURIComponent(enq.email)}" class="text-xs text-neutral-600 hover:underline block">${esc(enq.email)}</a>
+                            <a href="tel:${esc(enq.phone)}" class="text-xs text-neutral-600 hover:underline block">${esc(enq.phone)}</a>
+                            <div class="text-[10px] text-neutral-400 mt-1">${esc(formatDate(enq.created_at))}${enq.page_url ? ` • ${esc(enq.page_url)}` : ''}</div>
+                          </td>
+                          <td class="px-4 py-3.5">
+                            <span class="px-2.5 py-1 rounded-md bg-[#FFCC00]/40 text-[#000000] text-[11px] font-bold whitespace-nowrap">${esc(trackNames[enq.journey] || enq.journey)}</span>
+                            ${enq.organisation_or_role ? `<div class="text-[11px] text-neutral-500 mt-1">${esc(enq.organisation_or_role)}</div>` : ''}
+                          </td>
+                          <td class="px-4 py-3.5 max-w-xs">
+                            <p class="text-xs text-neutral-700 line-clamp-2">${esc(enq.goal)}</p>
+                          </td>
+                          <td class="px-4 py-3.5 whitespace-nowrap">
+                            ${
+                              enq.email_sent
+                                ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Sent</span>'
+                                : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold" title="${esc(enq.email_error || '')}">Saved only</span>`
+                            }
+                          </td>
+                          <td class="px-4 py-3.5">
+                            <select data-enq-status="${enq.id}" class="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs font-bold bg-white">
+                              <option value="new" ${enq.status === 'new' ? 'selected' : ''}>New</option>
+                              <option value="contacted" ${enq.status === 'contacted' ? 'selected' : ''}>Contacted</option>
+                              <option value="closed" ${enq.status === 'closed' ? 'selected' : ''}>Closed</option>
+                            </select>
+                          </td>
+                          <td class="px-5 py-3.5 text-right whitespace-nowrap space-x-1">
+                            <button type="button" data-enq-view='${esc(JSON.stringify(enq))}' class="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-[#FFCC00] text-xs font-bold">View</button>
+                            <button type="button" data-enq-del="${enq.id}" class="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-600 hover:text-white" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          </td>
+                        </tr>`
+                        )
+                        .join('')
+                    : '<tr><td colspan="6" class="px-6 py-12 text-center text-sm text-neutral-500">No enquiries yet.</td></tr>'
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    main.querySelectorAll('[data-enq-tab]').forEach((btn) =>
+      btn.addEventListener('click', () => renderEnquiries({ status: btn.getAttribute('data-enq-tab'), page: 1 }))
+    );
+    const runSearch = () => renderEnquiries({ q: document.getElementById('enq-search').value.trim(), page: 1 });
+    document.getElementById('enq-search-btn')?.addEventListener('click', runSearch);
+    document.getElementById('enq-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+
+    main.querySelectorAll('[data-enq-status]').forEach((sel) =>
+      sel.addEventListener('change', async () => {
+        try {
+          await api(`/api/admin/enquiries/${sel.getAttribute('data-enq-status')}`, {
+            method: 'PATCH',
+            body: { status: sel.value },
+          });
+          toast('Status updated.');
+          renderEnquiries({ status, q, page });
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      })
+    );
+
+    main.querySelectorAll('[data-enq-view]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const enq = JSON.parse(btn.getAttribute('data-enq-view'));
+        const waDigits = String(enq.phone || '').replace(/\D/g, '');
+        openModal(`
+          <div class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div class="bg-white rounded-3xl border-2 border-[#000000] max-w-lg w-full overflow-hidden shadow-2xl">
+              <div class="px-6 py-4 bg-[#000000] text-white flex items-center justify-between">
+                <div>
+                  <div class="text-[10px] font-bold uppercase text-[#FFCC00]">${esc(trackNames[enq.journey] || enq.journey)}</div>
+                  <h3 class="font-display font-extrabold text-lg">${esc(enq.full_name)}</h3>
+                </div>
+                <button type="button" data-modal-close class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+              </div>
+              <div class="p-6 space-y-4 text-sm">
+                <div class="grid grid-cols-1 gap-2 text-xs">
+                  <div><strong>Email:</strong> <a href="mailto:${encodeURIComponent(enq.email)}" class="underline">${esc(enq.email)}</a></div>
+                  <div><strong>Phone:</strong> <a href="tel:${esc(enq.phone)}" class="underline">${esc(enq.phone)}</a></div>
+                  ${enq.organisation_or_role ? `<div><strong>Role / Org:</strong> ${esc(enq.organisation_or_role)}</div>` : ''}
+                  <div><strong>Submitted:</strong> ${esc(formatDate(enq.created_at))}${enq.page_url ? ` from <code>${esc(enq.page_url)}</code>` : ''}</div>
+                  ${enq.email_error ? `<div class="text-amber-700"><strong>Email note:</strong> ${esc(enq.email_error)}</div>` : ''}
+                </div>
+                <div class="p-4 rounded-xl bg-[#F7F7F7] border-l-4 border-[#FFCC00] text-xs leading-relaxed whitespace-pre-wrap">${esc(enq.goal)}</div>
+                <div>
+                  <label for="enq-notes" class="block text-xs font-bold text-neutral-600 mb-1">Internal Notes</label>
+                  <textarea id="enq-notes" rows="2" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs">${esc(enq.notes || '')}</textarea>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <div class="flex gap-2">
+                    <a href="mailto:${encodeURIComponent(enq.email)}?subject=${encodeURIComponent('Re: Your ThinkWithM Enquiry')}" class="px-3.5 py-2 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold">Reply Email</a>
+                    ${waDigits ? `<a href="https://wa.me/${waDigits}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs font-bold hover:bg-[#F7F7F7]">WhatsApp</a>` : ''}
+                  </div>
+                  <button type="button" id="enq-save-notes" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold">Save Notes</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `);
+        document.getElementById('enq-save-notes')?.addEventListener('click', async () => {
+          try {
+            await api(`/api/admin/enquiries/${enq.id}`, {
+              method: 'PATCH',
+              body: { notes: document.getElementById('enq-notes').value.trim() },
+            });
+            closeModal();
+            toast('Notes saved.');
+            renderEnquiries({ status, q, page });
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+      })
+    );
+
+    main.querySelectorAll('[data-enq-del]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete enquiry?',
+          message: 'This will permanently remove this lead from Supabase.',
+          confirmText: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/enquiries/${btn.getAttribute('data-enq-del')}`, { method: 'DELETE' });
+          toast('Enquiry deleted.');
+          renderEnquiries({ status, q, page });
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      })
+    );
   }
 
   // --------------------------------------------------------------------------
