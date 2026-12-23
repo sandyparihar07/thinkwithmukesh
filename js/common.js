@@ -237,7 +237,7 @@
         <!-- Main Header Row -->
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between">
           <a
-            href="${PATH_PREFIX}index.html"
+            href="/"
             class="inline-flex items-center justify-center rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FFCC00]"
             aria-label="ThinkWithM Home"
             title="ThinkWithM"
@@ -247,7 +247,7 @@
 
           <!-- Desktop Navigation -->
           <nav class="hidden lg:flex items-center gap-1" aria-label="Primary Navigation">
-            <a href="${PATH_PREFIX}index.html" class="${navClass(activePage === 'home')}">Home</a>
+            <a href="/" class="${navClass(activePage === 'home')}">Home</a>
             <a href="${PATH_PREFIX}about.html" class="${navClass(activePage === 'about')}">About &amp; Founder</a>
 
             <!-- Offerings Dropdown -->
@@ -351,7 +351,7 @@
         class="hidden lg:hidden fixed top-0 right-0 bottom-0 w-[88vw] max-w-[340px] bg-white z-50 shadow-2xl border-l-2 border-[#000000] flex flex-col"
       >
         <div class="flex items-center justify-between px-4 py-3 border-b border-neutral-200 shrink-0">
-          <a href="${PATH_PREFIX}index.html" class="inline-flex items-center gap-2.5" aria-label="ThinkWithM Home">
+          <a href="/" class="inline-flex items-center gap-2.5" aria-label="ThinkWithM Home">
             ${logoMarkup('compactIcon', 'sm')}
             <span class="font-display font-extrabold text-sm text-[#000000]">ThinkWithM</span>
           </a>
@@ -366,7 +366,7 @@
         </div>
 
         <nav class="flex-1 overflow-y-auto px-4 py-4 space-y-1.5" aria-label="Mobile Primary Navigation">
-          <a href="${PATH_PREFIX}index.html" class="${mobileNavClass(activePage === 'home')}">Home</a>
+          <a href="/" class="${mobileNavClass(activePage === 'home')}">Home</a>
           <a href="${PATH_PREFIX}about.html" class="${mobileNavClass(activePage === 'about')}">About &amp; Founder</a>
 
           <!-- Offerings Expandable Accordion (mirrors Desktop Dropdown) -->
@@ -432,7 +432,7 @@
         activePage !== 'home'
           ? `<div class="bg-[#F7F7F7] border-b border-neutral-200 px-4 sm:px-6 lg:px-8 py-3">
               <div class="max-w-7xl mx-auto flex items-center gap-2 text-xs font-semibold text-neutral-600">
-                <a href="${PATH_PREFIX}index.html" class="hover:text-[#000000] underline">Home</a>
+                <a href="/" class="hover:text-[#000000] underline">Home</a>
                 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                 <span class="text-[#000000] font-bold">${escapeHtml(DATA.PAGE_LABELS[activePage] || '')}</span>
               </div>
@@ -913,14 +913,15 @@
                   <i data-lucide="send" class="w-4 h-4"></i>
                   <span>${escapeHtml(cfg.cta)}</span>
                 </button>
-                <button
-                  type="button"
-                  data-whatsapp-fill
+                <a
+                  href="https://wa.me/918000376737"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-neutral-300 text-xs font-bold text-[#000000] hover:bg-[#F7F7F7] transition text-center"
                 >
                   <i data-lucide="message-square" class="w-4 h-4 text-[#000000] shrink-0"></i>
-                  <span>WhatsApp Enquiry ([Add Official Number])</span>
-                </button>
+                  <span>WhatsApp Enquiry (+91 8000376737)</span>
+                </a>
               </div>
             </form>
           </div>

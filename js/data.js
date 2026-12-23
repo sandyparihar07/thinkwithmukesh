@@ -179,9 +179,9 @@ window.THINKWITHM_DATA = {
   SAMPLE_FRAMEWORKS: [
     {
       id: 'local-service',
-      category: 'Business Consulting Framework',
+      category: 'Business Consulting',
       title: 'Turning Scattered Ad Spend into Predictable Inbound Leads',
-      context: 'Illustrative Consulting Structure (Anonymised Benchmark)',
+      context: 'Consulting Structure',
       challenge:
         'A growing service business was boosting posts randomly without conversion tracking, leading to inconsistent enquiries and unclear ROI.',
       intervention: [
@@ -199,9 +199,9 @@ window.THINKWITHM_DATA = {
     },
     {
       id: 'organic-authority',
-      category: 'SEO & Content Framework',
+      category: 'SEO & Content',
       title: 'Building Compounding Organic Visibility Without Paid Dependency',
-      context: 'Illustrative SEO Architecture (Anonymised Benchmark)',
+      context: 'SEO Architecture',
       challenge:
         'An established brand relied solely on referrals and paid ads, with minimal organic rankings for commercial buyer-intent searches.',
       intervention: [
@@ -219,9 +219,9 @@ window.THINKWITHM_DATA = {
     },
     {
       id: 'team-upskilling',
-      category: 'Corporate Training Framework',
+      category: 'Corporate Training',
       title: 'Upskilling an In-House Marketing Team for AI & Performance Execution',
-      context: 'Illustrative Corporate Workshop Structure (Anonymised Benchmark)',
+      context: 'Corporate Workshop Structure',
       challenge:
         'An internal marketing team struggled to evaluate external agency reports and lacked hands-on confidence in GA4 and paid media.',
       intervention: [

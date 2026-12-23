@@ -634,6 +634,13 @@ class CMSHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_api_get(path, qs)
             return
 
+        # Redirect /index.html -> /
+        if path == "/index.html":
+            self.send_response(301)
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
+
         # Clean /insights & /insights/ listing route
         if path in ("/insights", "/insights/"):
             insights_file = BASE_DIR / "insights.html"
