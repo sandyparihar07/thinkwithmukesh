@@ -210,7 +210,7 @@
     const headerMount = document.getElementById('twm-header');
     if (!headerMount) return;
 
-    const isOffering = ['course', 'consulting', 'corporate', 'services'].includes(activePage);
+    const isOffering = ['course', 'consulting', 'corporate', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo'].includes(activePage);
     const navClass = (isActive) =>
       `px-3.5 py-2 rounded-xl text-sm font-bold transition ${
         isActive ? 'bg-[#000000] text-[#FFCC00]' : 'text-neutral-800 hover:bg-[#F7F7F7]'
@@ -264,45 +264,87 @@
               </button>
               <div
                 id="twm-offerings-menu"
-                class="hidden absolute left-0 top-full pt-2 w-80 z-50"
+                class="hidden absolute left-0 top-full pt-2 w-[620px] max-w-[92vw] z-50"
               >
-                <div class="rounded-2xl bg-white border-2 border-[#000000] shadow-2xl p-2 space-y-1">
-                <a href="${PATH_PREFIX}consulting.html" class="w-full text-left p-3 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
-                  <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0">
-                    <i data-lucide="compass" class="w-4 h-4"></i>
-                  </span>
-                  <div>
-                    <div class="text-sm font-extrabold text-[#000000]">Business Growth &amp; Consulting</div>
-                    <div class="text-xs text-neutral-600">Turn business chaos into structured growth</div>
+                <div class="rounded-2xl bg-white border-2 border-[#000000] shadow-2xl p-3 grid grid-cols-2 gap-3">
+                  <div class="space-y-1">
+                    <div class="px-3 pt-1 pb-0.5 text-[11px] font-extrabold uppercase tracking-wider text-neutral-500">Core Offerings</div>
+                    <a href="${PATH_PREFIX}consulting.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0">
+                        <i data-lucide="compass" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">Business Growth &amp; Consulting</div>
+                        <div class="text-xs text-neutral-600">Turn business chaos into structured growth</div>
+                      </div>
+                    </a>
+                    <a href="${PATH_PREFIX}services.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0">
+                        <i data-lucide="trending-up" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">Digital Marketing Services</div>
+                        <div class="text-xs text-neutral-600">Strategy-led SEO, PPC, Social &amp; Analytics</div>
+                      </div>
+                    </a>
+                    <a href="${PATH_PREFIX}course.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#FFCC00] text-[#000000] shrink-0">
+                        <i data-lucide="graduation-cap" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">Digital Marketing Training</div>
+                        <div class="text-xs text-neutral-600">Live projects &amp; mentorship for career mastery</div>
+                      </div>
+                    </a>
+                    <a href="${PATH_PREFIX}corporate.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">Corporate Training</div>
+                        <div class="text-xs text-neutral-600">Customised workshops for teams &amp; institutions</div>
+                      </div>
+                    </a>
                   </div>
-                </a>
-                <a href="${PATH_PREFIX}services.html" class="w-full text-left p-3 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
-                  <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0">
-                    <i data-lucide="trending-up" class="w-4 h-4"></i>
-                  </span>
-                  <div>
-                    <div class="text-sm font-extrabold text-[#000000]">Digital Marketing Services</div>
-                    <div class="text-xs text-neutral-600">Strategy-led SEO, PPC, Social &amp; Analytics</div>
+                  <div class="space-y-1 border-l border-neutral-200 pl-3">
+                    <div class="px-3 pt-1 pb-0.5 text-[11px] font-extrabold uppercase tracking-wider text-neutral-500">Development &amp; AI</div>
+                    <a href="${PATH_PREFIX}shopify-website-development.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0">
+                        <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">Shopify Website Development</div>
+                        <div class="text-xs text-neutral-600">High-converting online stores built to scale</div>
+                      </div>
+                    </a>
+                    <a href="${PATH_PREFIX}wordpress-website-development.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0">
+                        <i data-lucide="globe" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">WordPress Website Development</div>
+                        <div class="text-xs text-neutral-600">Fast, secure &amp; SEO-ready business websites</div>
+                      </div>
+                    </a>
+                    <a href="${PATH_PREFIX}ai-website-development.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#FFCC00] text-[#000000] shrink-0">
+                        <i data-lucide="bot" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">AI Website Development</div>
+                        <div class="text-xs text-neutral-600">Smart, automated web experiences &amp; assistants</div>
+                      </div>
+                    </a>
+                    <a href="${PATH_PREFIX}ai-seo.html" class="w-full text-left p-2.5 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
+                      <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                      </span>
+                      <div>
+                        <div class="text-sm font-extrabold text-[#000000]">AI SEO</div>
+                        <div class="text-xs text-neutral-600">Visibility across Google, ChatGPT &amp; AI Overviews</div>
+                      </div>
+                    </a>
                   </div>
-                </a>
-                <a href="${PATH_PREFIX}course.html" class="w-full text-left p-3 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
-                  <span class="p-2 rounded-lg bg-[#FFCC00] text-[#000000] shrink-0">
-                    <i data-lucide="graduation-cap" class="w-4 h-4"></i>
-                  </span>
-                  <div>
-                    <div class="text-sm font-extrabold text-[#000000]">Digital Marketing Training</div>
-                    <div class="text-xs text-neutral-600">Live projects &amp; mentorship for career mastery</div>
-                  </div>
-                </a>
-                <a href="${PATH_PREFIX}corporate.html" class="w-full text-left p-3 rounded-xl hover:bg-[#F7F7F7] transition flex items-start gap-3">
-                  <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0">
-                    <i data-lucide="users" class="w-4 h-4"></i>
-                  </span>
-                  <div>
-                    <div class="text-sm font-extrabold text-[#000000]">Corporate Training</div>
-                    <div class="text-xs text-neutral-600">Customised workshops for teams &amp; institutions</div>
-                  </div>
-                </a>
                 </div>
               </div>
             </div>
@@ -410,6 +452,35 @@
                 <div>
                   <div class="text-xs font-extrabold text-[#000000]">Corporate Training</div>
                   <div class="text-[11px] text-neutral-600 leading-snug">Customised workshops for teams &amp; institutions</div>
+                </div>
+              </a>
+              <div class="px-2.5 pt-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-neutral-500">Development &amp; AI</div>
+              <a href="${PATH_PREFIX}shopify-website-development.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'shopify' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0"><i data-lucide="shopping-bag" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">Shopify Website Development</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">High-converting online stores built to scale</div>
+                </div>
+              </a>
+              <a href="${PATH_PREFIX}wordpress-website-development.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'wordpress' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0"><i data-lucide="globe" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">WordPress Website Development</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Fast, secure &amp; SEO-ready business websites</div>
+                </div>
+              </a>
+              <a href="${PATH_PREFIX}ai-website-development.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'ai-website' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#FFCC00] text-[#000000] shrink-0"><i data-lucide="bot" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">AI Website Development</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Smart, automated web experiences &amp; assistants</div>
+                </div>
+              </a>
+              <a href="${PATH_PREFIX}ai-seo.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'ai-seo' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
+                <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0"><i data-lucide="sparkles" class="w-4 h-4"></i></span>
+                <div>
+                  <div class="text-xs font-extrabold text-[#000000]">AI SEO</div>
+                  <div class="text-[11px] text-neutral-600 leading-snug">Visibility across Google, ChatGPT &amp; AI Overviews</div>
                 </div>
               </a>
             </div>
@@ -560,7 +631,7 @@
       <footer class="bg-[#000000] text-white border-t border-neutral-800">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-32 sm:pb-28 lg:pb-24">
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10">
-            <div class="lg:col-span-4 space-y-4">
+            <div class="lg:col-span-3 space-y-4">
               ${logoMarkup('darkBg', 'md')}
               <p class="text-sm text-neutral-400 leading-relaxed max-w-sm">
                 Marketing. Mindset. Mastery. Simplifying digital marketing, empowering individuals
@@ -568,13 +639,23 @@
               </p>
             </div>
 
-            <div class="lg:col-span-3 space-y-3">
+            <div class="lg:col-span-2 space-y-3">
               <div class="text-xs font-extrabold uppercase tracking-wider text-[#FFCC00]">Offerings</div>
               <ul class="space-y-2 text-sm text-neutral-300">
                 <li><a href="${PATH_PREFIX}consulting.html" class="hover:text-[#FFCC00]">Business Growth &amp; Consulting</a></li>
                 <li><a href="${PATH_PREFIX}services.html" class="hover:text-[#FFCC00]">Digital Marketing Services</a></li>
                 <li><a href="${PATH_PREFIX}course.html" class="hover:text-[#FFCC00]">Digital Marketing Training</a></li>
                 <li><a href="${PATH_PREFIX}corporate.html" class="hover:text-[#FFCC00]">Corporate Training</a></li>
+              </ul>
+            </div>
+
+            <div class="lg:col-span-2 space-y-3">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-[#FFCC00]">Development &amp; AI</div>
+              <ul class="space-y-2 text-sm text-neutral-300">
+                <li><a href="${PATH_PREFIX}shopify-website-development.html" class="hover:text-[#FFCC00]">Shopify Development</a></li>
+                <li><a href="${PATH_PREFIX}wordpress-website-development.html" class="hover:text-[#FFCC00]">WordPress Development</a></li>
+                <li><a href="${PATH_PREFIX}ai-website-development.html" class="hover:text-[#FFCC00]">AI Website Development</a></li>
+                <li><a href="${PATH_PREFIX}ai-seo.html" class="hover:text-[#FFCC00]">AI SEO</a></li>
               </ul>
             </div>
 
