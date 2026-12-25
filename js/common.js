@@ -1201,6 +1201,123 @@
     };
   }
 
+  // --------------------------------------------------------------------------
+  // Live Page Content Overrides (SEO, Text & Links managed in /insights/twm-admin)
+  // --------------------------------------------------------------------------
+  function replaceTextPreservingIcons(el, nextText) {
+    if (!el) return;
+    const textNodes = [];
+    el.childNodes.forEach((n) => {
+      if (n.nodeType === 3 && n.textContent.trim().length > 0) textNodes.push(n);
+    });
+    if (el.children.length === 0) {
+      el.textContent = nextText;
+      return;
+    }
+    if (textNodes.length === 1) {
+      textNodes[0].textContent = ` ${nextText} `;
+      return;
+    }
+    const span = Array.from(el.children).find(
+      (c) => c.tagName === 'SPAN' && c.children.length === 0 && c.textContent.trim().length > 0
+    );
+    if (span) {
+      span.textContent = nextText;
+      return;
+    }
+    // Preserve icon children (i, svg) and replace remaining text
+    const icons = Array.from(el.children).filter(
+      (c) => c.tagName === 'I' || c.tagName === 'SVG' || c.tagName === 'svg'
+    );
+    if (icons.length > 0) {
+      const hadLeading = el.firstElementChild === icons[0];
+      el.textContent = '';
+      if (hadLeading) {
+        icons.forEach((ic) => el.appendChild(ic));
+        el.appendChild(document.createTextNode(' ' + nextText));
+      } else {
+        el.appendChild(document.createTextNode(nextText + ' '));
+        icons.forEach((ic) => el.appendChild(ic));
+      }
+      return;
+    }
+    el.textContent = nextText;
+  }
+
+  function applyPageContentPayload(page) {
+    if (!page || typeof page !== 'object') return;
+    if (page.seo_title) {
+      document.title = String(page.seo_title);
+    }
+    if (page.seo_description) {
+      let meta = document.querySelector('meta[name="description"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'description');
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', String(page.seo_description));
+    }
+    const blocks = Array.isArray(page.blocks) ? page.blocks : [];
+    for (const b of blocks) {
+      if (!b || !b.selector) continue;
+      let el = null;
+      try {
+        el = document.querySelector(b.selector);
+      } catch {
+        continue;
+      }
+      if (!el) continue;
+      if (b.type === 'link') {
+        if (typeof b.href === 'string' && b.href.trim()) {
+          const safeHref = /^(javascript|vbscript|data):/i.test(b.href.trim()) ? '#' : b.href.trim();
+          el.setAttribute('href', safeHref);
+        }
+        if (typeof b.text === 'string' && b.text.trim()) {
+          replaceTextPreservingIcons(el, b.text.trim());
+        }
+      } else if (typeof b.value === 'string') {
+        replaceTextPreservingIcons(el, b.value);
+      }
+    }
+  }
+
+  function applyPageContentOverrides(activePage) {
+    const allowed = new Set([
+      'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
+      'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms',
+    ]);
+    if (!allowed.has(activePage)) return;
+    // Do not apply Insights listing overrides onto individual blog article pages
+    if (document.getElementById('twm-article-root')) return;
+
+    const cacheKey = `twm_page_override_${activePage}`;
+    const bypass = window.location.search.includes('preview_page=1');
+    if (!bypass) {
+      try {
+        const raw = sessionStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          if (cached && Date.now() - cached.ts < 30000) {
+            if (cached.page) applyPageContentPayload(cached.page);
+            return;
+          }
+        }
+      } catch {}
+    }
+
+    fetch(`/api/pages/${encodeURIComponent(activePage)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const page = data && data.page ? data.page : null;
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), page }));
+        } catch {}
+        if (page) applyPageContentPayload(page);
+      })
+      .catch(() => {});
+  }
+
   // Expose helper API
   window.THINKWITHM = {
     escapeHtml,
@@ -1219,5 +1336,6 @@
     initEnquiryForms();
     renderFloatingHelper();
     refreshIcons(document);
+    applyPageContentOverrides(activePage);
   });
 })();

@@ -368,6 +368,35 @@ export default async function handler(req, res) {
     }
 
     // ------------------------------------------------------------------
+    // PUBLIC PAGE CONTENT OVERRIDES (Text, SEO & Links)
+    // ------------------------------------------------------------------
+    const publicPageMatch = path.match(/^\/api\/pages\/([a-z0-9-]+)$/);
+    if (publicPageMatch && method === 'GET') {
+      const pageKey = publicPageMatch[1];
+      const allowedPageKeys = new Set([
+        'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
+        'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms',
+      ]);
+      if (!allowedPageKeys.has(pageKey)) {
+        return sendJson(res, { error: 'Page not found.' }, 404);
+      }
+      const { data: row, error } = await supabase
+        .from('page_content')
+        .select('page_key, seo_title, seo_description, blocks, updated_at')
+        .eq('page_key', pageKey)
+        .maybeSingle();
+      if (error) {
+        // Gracefully return empty override if migration hasn't run yet
+        return sendJson(res, { page: null }, 200, {
+          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30',
+        });
+      }
+      return sendJson(res, { page: row || null }, 200, {
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+      });
+    }
+
+    // ------------------------------------------------------------------
     // PUBLIC ENQUIRY SUBMISSION (Saves to Supabase + Sends via Resend)
     // ------------------------------------------------------------------
     if (path === '/api/enquiries' && method === 'POST') {
@@ -1132,6 +1161,113 @@ export default async function handler(req, res) {
       }
       if (method === 'DELETE') {
         const { error } = await supabase.from('enquiries').delete().eq('id', eid);
+        if (error) throw error;
+        return sendJson(res, { ok: true });
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // ADMIN PAGE CONTENT ROUTES (Text, SEO & Links)
+    // ------------------------------------------------------------------
+    const allowedAdminPageKeys = new Set([
+      'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
+      'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms',
+    ]);
+    const sanitizePageHref = (raw) => {
+      const v = String(raw ?? '').trim();
+      if (!v) return '';
+      if (/^(javascript|vbscript|data):/i.test(v)) return '#';
+      return v.slice(0, 500);
+    };
+
+    if (path === '/api/admin/pages' && method === 'GET') {
+      const { data: rows, error } = await supabase
+        .from('page_content')
+        .select('page_key, seo_title, seo_description, blocks, updated_by, updated_at')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      const summary = (rows || []).map((r) => ({
+        page_key: r.page_key,
+        seo_title: r.seo_title,
+        seo_description: r.seo_description,
+        block_count: Array.isArray(r.blocks) ? r.blocks.length : 0,
+        updated_by: r.updated_by || '',
+        updated_at: r.updated_at,
+      }));
+      return sendJson(res, { pages: summary });
+    }
+
+    const adminPageMatch = path.match(/^\/api\/admin\/pages\/([a-z0-9-]+)$/);
+    if (adminPageMatch) {
+      const pageKey = adminPageMatch[1];
+      if (!allowedAdminPageKeys.has(pageKey)) {
+        return sendJson(res, { error: 'Unknown page key.' }, 404);
+      }
+
+      if (method === 'GET') {
+        const { data: row, error } = await supabase
+          .from('page_content')
+          .select('page_key, seo_title, seo_description, blocks, updated_by, updated_at')
+          .eq('page_key', pageKey)
+          .maybeSingle();
+        if (error) throw error;
+        return sendJson(res, { page: row || null });
+      }
+
+      if (method === 'PUT') {
+        const body = await readJsonBody(req);
+        const seo_title = body.seo_title != null ? String(body.seo_title).trim().slice(0, 200) : null;
+        const seo_description = body.seo_description != null ? String(body.seo_description).trim().slice(0, 400) : null;
+        const rawBlocks = Array.isArray(body.blocks) ? body.blocks : [];
+        const blocks = rawBlocks
+          .slice(0, 500)
+          .map((b) => {
+            if (!b || typeof b !== 'object') return null;
+            const type = b.type === 'link' ? 'link' : 'text';
+            const selector = String(b.selector || '').trim().slice(0, 300);
+            if (!selector) return null;
+            if (type === 'link') {
+              const out = {
+                type: 'link',
+                selector,
+                tag: 'a',
+                originalText: String(b.originalText ?? '').slice(0, 1000),
+                originalHref: String(b.originalHref ?? '').slice(0, 500),
+              };
+              if (b.text !== undefined) out.text = String(b.text).trim().slice(0, 1000);
+              if (b.href !== undefined) out.href = sanitizePageHref(b.href);
+              return out;
+            }
+            return {
+              type: 'text',
+              selector,
+              tag: String(b.tag || 'p').toLowerCase().slice(0, 10),
+              original: String(b.original ?? '').slice(0, 4000),
+              value: String(b.value ?? '').trim().slice(0, 4000),
+            };
+          })
+          .filter(Boolean);
+
+        const now = utcNowIso();
+        const payload = {
+          page_key: pageKey,
+          seo_title: seo_title || null,
+          seo_description: seo_description || null,
+          blocks,
+          updated_by: user.username || 'admin',
+          updated_at: now,
+        };
+        const { data: saved, error } = await supabase
+          .from('page_content')
+          .upsert(payload, { onConflict: 'page_key' })
+          .select('page_key, seo_title, seo_description, blocks, updated_by, updated_at')
+          .single();
+        if (error) throw error;
+        return sendJson(res, { ok: true, page: saved });
+      }
+
+      if (method === 'DELETE') {
+        const { error } = await supabase.from('page_content').delete().eq('page_key', pageKey);
         if (error) throw error;
         return sendJson(res, { ok: true });
       }

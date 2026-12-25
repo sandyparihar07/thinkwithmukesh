@@ -322,6 +322,8 @@
         await ensureMetaLoaded();
         await renderEditor(opts.postId ?? null);
       } else if (view === 'enquiries') await renderEnquiries(opts);
+      else if (view === 'pages') await renderPages();
+      else if (view === 'page-editor') await renderPageEditor(opts.pageKey);
       else if (view === 'categories') await renderCategories();
       else if (view === 'tags') await renderTags();
       else if (view === 'media') await renderMediaLibrary();
@@ -1843,6 +1845,514 @@
         }
       })
     );
+  }
+
+  // --------------------------------------------------------------------------
+  // 3B. WEBSITE PAGES CONTENT EDITOR (SEO, Text & Links)
+  // --------------------------------------------------------------------------
+  const EDITABLE_PAGES = [
+    { key: 'home', label: 'Home', file: 'index.html', url: '/', group: 'Core' },
+    { key: 'about', label: 'About & Founder', file: 'about.html', url: '/about.html', group: 'Core' },
+    { key: 'contact', label: 'Contact & Enquiries', file: 'contact.html', url: '/contact.html', group: 'Core' },
+    { key: 'insights', label: 'Knowledge Hub (Insights)', file: 'insights.html', url: '/insights.html', group: 'Core' },
+    { key: 'consulting', label: 'Business Growth & Consulting', file: 'consulting.html', url: '/consulting.html', group: 'Offerings' },
+    { key: 'services', label: 'Digital Marketing Services', file: 'services.html', url: '/services.html', group: 'Offerings' },
+    { key: 'course', label: 'Digital Marketing Training', file: 'course.html', url: '/course.html', group: 'Offerings' },
+    { key: 'corporate', label: 'Corporate Training', file: 'corporate.html', url: '/corporate.html', group: 'Offerings' },
+    { key: 'shopify', label: 'Shopify Website Development', file: 'shopify-website-development.html', url: '/shopify-website-development.html', group: 'Development & AI' },
+    { key: 'wordpress', label: 'WordPress Website Development', file: 'wordpress-website-development.html', url: '/wordpress-website-development.html', group: 'Development & AI' },
+    { key: 'ai-website', label: 'AI Website Development', file: 'ai-website-development.html', url: '/ai-website-development.html', group: 'Development & AI' },
+    { key: 'ai-seo', label: 'AI SEO', file: 'ai-seo.html', url: '/ai-seo.html', group: 'Development & AI' },
+    { key: 'privacy', label: 'Privacy & Cookie Policy', file: 'privacy.html', url: '/privacy.html', group: 'Legal' },
+    { key: 'terms', label: 'Terms & Conditions', file: 'terms.html', url: '/terms.html', group: 'Legal' },
+  ];
+
+  function buildUniqueSelector(el, rootEl) {
+    const parts = [];
+    let cur = el;
+    while (cur && cur !== rootEl && cur.nodeType === 1) {
+      const tag = cur.tagName.toLowerCase();
+      if (cur.id && /^[a-zA-Z][\w-]*$/.test(cur.id)) {
+        parts.unshift(`${tag}#${cur.id}`);
+        break;
+      }
+      let idx = 1;
+      let sib = cur.previousElementSibling;
+      while (sib) {
+        if (sib.tagName === cur.tagName) idx += 1;
+        sib = sib.previousElementSibling;
+      }
+      parts.unshift(`${tag}:nth-of-type(${idx})`);
+      cur = cur.parentElement;
+    }
+    return `main > ${parts.join(' > ')}`;
+  }
+
+  function extractEditableBlocks(doc) {
+    const mainEl = doc.querySelector('main');
+    if (!mainEl) return { seoTitle: doc.title || '', seoDescription: '', items: [] };
+    const seoTitle = (doc.querySelector('title')?.textContent || '').trim();
+    const seoDescription = (doc.querySelector('meta[name="description"]')?.getAttribute('content') || '').trim();
+
+    const items = [];
+    const seen = new Set();
+
+    // 1. Links & Buttons inside <main>
+    mainEl.querySelectorAll('a[href]').forEach((a) => {
+      if (a.closest('[data-enquiry-form], #twm-header, #twm-footer, #twm-article-root')) return;
+      const text = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      const href = a.getAttribute('href') || '';
+      if (!text && !href) return;
+      // Skip large card wrapper links that wrap headings + paragraphs
+      if (a.querySelector('h1, h2, h3, h4, p')) {
+        const selector = buildUniqueSelector(a, mainEl);
+        if (!seen.has(`link:${selector}`)) {
+          seen.add(`link:${selector}`);
+          items.push({
+            id: `lnk_${items.length}`,
+            type: 'link',
+            cardLinkOnly: true,
+            tag: 'a',
+            label: 'Card Link URL',
+            selector,
+            originalText: '',
+            originalHref: href,
+            text: '',
+            href,
+          });
+        }
+        return;
+      }
+      const selector = buildUniqueSelector(a, mainEl);
+      if (seen.has(`link:${selector}`)) return;
+      seen.add(`link:${selector}`);
+      items.push({
+        id: `lnk_${items.length}`,
+        type: 'link',
+        cardLinkOnly: false,
+        tag: 'a',
+        label: 'Link / Button',
+        selector,
+        originalText: text,
+        originalHref: href,
+        text,
+        href,
+      });
+    });
+
+    // 2. Text blocks (headings, paragraphs, list items) inside <main>
+    const textTags = 'h1, h2, h3, h4, p, li';
+    const labelMap = {
+      h1: 'Main Heading (H1)',
+      h2: 'Section Heading (H2)',
+      h3: 'Card Heading (H3)',
+      h4: 'Subheading (H4)',
+      p: 'Paragraph',
+      li: 'List Item',
+    };
+    mainEl.querySelectorAll(textTags).forEach((el) => {
+      if (el.closest('[data-enquiry-form], #twm-header, #twm-footer, #twm-article-root, script, style')) return;
+      if (el.closest('a') && !el.closest('a').querySelector('h1, h2, h3, h4, p')) return;
+      if (el.querySelector('h1, h2, h3, h4, p, ul, ol')) return;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length < 2) return;
+      const tag = el.tagName.toLowerCase();
+      const selector = buildUniqueSelector(el, mainEl);
+      if (seen.has(`text:${selector}`)) return;
+      seen.add(`text:${selector}`);
+      items.push({
+        id: `txt_${items.length}`,
+        type: 'text',
+        tag,
+        label: labelMap[tag] || tag.toUpperCase(),
+        selector,
+        original: text,
+        value: text,
+      });
+    });
+
+    return { seoTitle, seoDescription, items };
+  }
+
+  async function renderPages() {
+    setTopbar('Website Pages');
+    const main = document.getElementById('cms-main');
+    main.innerHTML = `<div class="py-12 text-center text-sm text-neutral-500">Loading pages…</div>`;
+
+    let savedMap = {};
+    let migrationMissing = false;
+    try {
+      const res = await api('/api/admin/pages');
+      (res.pages || []).forEach((p) => { savedMap[p.page_key] = p; });
+    } catch (err) {
+      migrationMissing = true;
+    }
+
+    const groups = ['Core', 'Offerings', 'Development & AI', 'Legal'];
+    main.innerHTML = `
+      <div class="space-y-6">
+        <div class="bg-white rounded-2xl border-2 border-[#000000] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="font-display font-extrabold text-base text-[#000000]">Edit Live Website Content</h3>
+            <p class="text-xs text-neutral-600 mt-0.5">Update SEO titles, meta descriptions, headings, paragraphs, and links across all 14 public pages — no coding required.</p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-[#FFCC00] text-[#000000] text-xs font-extrabold shrink-0">${EDITABLE_PAGES.length} Public Pages</span>
+        </div>
+
+        ${migrationMissing ? `
+          <div class="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-900 space-y-1">
+            <div class="text-sm font-extrabold">One-time Supabase setup required</div>
+            <p class="text-xs">Run <code>supabase/migration_page_content.sql</code> in your Supabase SQL Editor, then refresh this tab.</p>
+          </div>
+        ` : ''}
+
+        ${groups.map((grp) => {
+          const pages = EDITABLE_PAGES.filter((p) => p.group === grp);
+          return `
+            <div class="space-y-3">
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-neutral-500 px-1">${esc(grp)}</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                ${pages.map((p) => {
+                  const saved = savedMap[p.key];
+                  const isCustom = Boolean(saved && (saved.seo_title || saved.seo_description || saved.block_count > 0));
+                  return `
+                    <div class="bg-white rounded-2xl border border-neutral-200 hover:border-[#000000] transition p-5 flex flex-col gap-3">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="font-display font-extrabold text-sm text-[#000000] truncate">${esc(p.label)}</div>
+                          <div class="text-[11px] font-mono text-neutral-500 mt-0.5">${esc(p.url)}</div>
+                        </div>
+                        ${isCustom
+                          ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">Customised</span>'
+                          : '<span class="px-2.5 py-0.5 rounded-full bg-neutral-100 text-neutral-600 text-[10px] font-bold shrink-0">Default</span>'}
+                      </div>
+                      <div class="text-[11px] text-neutral-500 flex-1">
+                        ${isCustom
+                          ? `${saved.block_count || 0} edited block(s) • Updated ${esc(formatShortDate(saved.updated_at))}`
+                          : 'Using default HTML content.'}
+                      </div>
+                      <div class="flex items-center gap-2 pt-1">
+                        <button type="button" data-edit-page="${esc(p.key)}" class="flex-1 py-2 px-3 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold hover:opacity-90 transition inline-flex items-center justify-center gap-1.5">
+                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>Edit Content</span>
+                        </button>
+                        <a href="${esc(p.url)}?preview_page=1" target="_blank" rel="noopener" class="p-2 rounded-xl border border-neutral-300 text-neutral-700 hover:bg-neutral-100 transition" title="View Live Page" aria-label="View Live Page">
+                          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        </a>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    refreshIcons(main);
+    main.querySelectorAll('[data-edit-page]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate('page-editor', { pageKey: btn.getAttribute('data-edit-page') }));
+    });
+  }
+
+  async function renderPageEditor(pageKey) {
+    const meta = EDITABLE_PAGES.find((p) => p.key === pageKey);
+    if (!meta) return navigate('pages');
+
+    setTopbar(
+      `Edit: ${meta.label}`,
+      `<div class="flex items-center gap-2">
+        <a href="${esc(meta.url)}?preview_page=1" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1.5">
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>Preview</span>
+        </a>
+        <button type="button" id="pg-save-btn" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 transition inline-flex items-center gap-1.5">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i><span>Save &amp; Publish</span>
+        </button>
+      </div>`
+    );
+
+    const main = document.getElementById('cms-main');
+    main.innerHTML = `<div class="py-12 text-center text-sm text-neutral-500">Reading page content from ${esc(meta.file)}…</div>`;
+
+    let htmlText = '';
+    let saved = null;
+    try {
+      const [htmlRes, savedRes] = await Promise.all([
+        fetch(`/${meta.file}`, { cache: 'no-store' }),
+        api(`/api/admin/pages/${encodeURIComponent(pageKey)}`).catch(() => ({ page: null })),
+      ]);
+      if (!htmlRes.ok) throw new Error(`Could not load /${meta.file}`);
+      htmlText = await htmlRes.text();
+      saved = savedRes && savedRes.page ? savedRes.page : null;
+    } catch (err) {
+      main.innerHTML = `<div class="rounded-2xl border-2 border-red-300 bg-red-50 p-6 text-sm font-bold text-red-700">${esc(err.message)}</div>`;
+      return;
+    }
+
+    const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    const extracted = extractEditableBlocks(doc);
+
+    // Apply saved overrides into editor state
+    const defaultSeoTitle = extracted.seoTitle;
+    const defaultSeoDesc = extracted.seoDescription;
+    let curSeoTitle = saved && saved.seo_title != null ? saved.seo_title : defaultSeoTitle;
+    let curSeoDesc = saved && saved.seo_description != null ? saved.seo_description : defaultSeoDesc;
+
+    const savedBySelector = {};
+    (saved && Array.isArray(saved.blocks) ? saved.blocks : []).forEach((b) => {
+      savedBySelector[`${b.type}:${b.selector}`] = b;
+    });
+
+    const items = extracted.items.map((it) => {
+      const s = savedBySelector[`${it.type}:${it.selector}`];
+      if (!s) return { ...it };
+      if (it.type === 'link') {
+        return {
+          ...it,
+          text: s.text !== undefined ? s.text : it.text,
+          href: s.href !== undefined ? s.href : it.href,
+        };
+      }
+      return { ...it, value: s.value !== undefined ? s.value : it.value };
+    });
+
+    let activeTab = 'all';
+    let searchQuery = '';
+
+    const isItemModified = (it) =>
+      it.type === 'link'
+        ? (!it.cardLinkOnly && it.text.trim() !== it.originalText.trim()) || it.href.trim() !== it.originalHref.trim()
+        : it.value.trim() !== it.original.trim();
+
+    const renderList = () => {
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = items.filter((it) => {
+        if (activeTab === 'headings' && !(it.type === 'text' && ['h1', 'h2', 'h3', 'h4'].includes(it.tag))) return false;
+        if (activeTab === 'text' && !(it.type === 'text' && ['p', 'li'].includes(it.tag))) return false;
+        if (activeTab === 'links' && it.type !== 'link') return false;
+        if (activeTab === 'modified' && !isItemModified(it)) return false;
+        if (!q) return true;
+        const hay = it.type === 'link'
+          ? `${it.label} ${it.text} ${it.href} ${it.originalText}`.toLowerCase()
+          : `${it.label} ${it.value} ${it.original}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      const listEl = document.getElementById('pg-items-list');
+      if (!listEl) return;
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="bg-white rounded-2xl border border-neutral-200 p-8 text-center text-sm text-neutral-500">No matching content blocks found.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((it) => {
+        const mod = isItemModified(it);
+        if (it.type === 'link') {
+          return `
+            <div class="bg-white rounded-2xl border ${mod ? 'border-[#FFCC00] ring-1 ring-[#FFCC00]/40' : 'border-neutral-200'} p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md bg-neutral-900 text-[#FFCC00] text-[10px] font-extrabold uppercase">${esc(it.label)}</span>
+                  ${mod ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Modified</span>' : ''}
+                </div>
+                ${mod ? `<button type="button" data-reset-item="${esc(it.id)}" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Reset</button>` : ''}
+              </div>
+              <div class="grid grid-cols-1 ${it.cardLinkOnly ? '' : 'md:grid-cols-2'} gap-3">
+                ${it.cardLinkOnly ? '' : `
+                  <div>
+                    <label class="block text-[11px] font-bold text-neutral-600 mb-1">Link Text</label>
+                    <input type="text" data-item-text="${esc(it.id)}" value="${esc(it.text)}" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none" />
+                  </div>
+                `}
+                <div>
+                  <label class="block text-[11px] font-bold text-neutral-600 mb-1">Destination URL (href)</label>
+                  <input type="text" data-item-href="${esc(it.id)}" value="${esc(it.href)}" placeholder="e.g. contact.html or https://..." class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none" />
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        const isLong = it.original.length > 90 || it.tag === 'p';
+        return `
+          <div class="bg-white rounded-2xl border ${mod ? 'border-[#FFCC00] ring-1 ring-[#FFCC00]/40' : 'border-neutral-200'} p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-md ${['h1', 'h2'].includes(it.tag) ? 'bg-[#FFCC00] text-[#000000]' : 'bg-neutral-100 text-neutral-700'} text-[10px] font-extrabold uppercase">${esc(it.label)}</span>
+                ${mod ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Modified</span>' : ''}
+              </div>
+              ${mod ? `<button type="button" data-reset-item="${esc(it.id)}" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Reset</button>` : ''}
+            </div>
+            ${isLong
+              ? `<textarea rows="3" data-item-val="${esc(it.id)}" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm leading-relaxed focus:border-black focus:outline-none">${esc(it.value)}</textarea>`
+              : `<input type="text" data-item-val="${esc(it.id)}" value="${esc(it.value)}" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm font-semibold focus:border-black focus:outline-none" />`}
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-item-val]').forEach((el) => {
+        el.addEventListener('input', () => {
+          const it = items.find((x) => x.id === el.getAttribute('data-item-val'));
+          if (it) it.value = el.value;
+        });
+        el.addEventListener('blur', renderList);
+      });
+      listEl.querySelectorAll('[data-item-text]').forEach((el) => {
+        el.addEventListener('input', () => {
+          const it = items.find((x) => x.id === el.getAttribute('data-item-text'));
+          if (it) it.text = el.value;
+        });
+        el.addEventListener('blur', renderList);
+      });
+      listEl.querySelectorAll('[data-item-href]').forEach((el) => {
+        el.addEventListener('input', () => {
+          const it = items.find((x) => x.id === el.getAttribute('data-item-href'));
+          if (it) it.href = el.value;
+        });
+        el.addEventListener('blur', renderList);
+      });
+      listEl.querySelectorAll('[data-reset-item]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const it = items.find((x) => x.id === btn.getAttribute('data-reset-item'));
+          if (!it) return;
+          if (it.type === 'link') {
+            it.text = it.originalText;
+            it.href = it.originalHref;
+          } else {
+            it.value = it.original;
+          }
+          renderList();
+        });
+      });
+    };
+
+    main.innerHTML = `
+      <div class="space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" id="pg-back-btn" class="inline-flex items-center gap-1.5 text-xs font-extrabold text-neutral-700 hover:text-black">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i><span>Back to All Pages</span>
+          </button>
+          <button type="button" id="pg-reset-all" class="px-3 py-1.5 rounded-xl border border-red-200 text-red-700 text-xs font-bold hover:bg-red-50 transition">
+            Reset Page to Default
+          </button>
+        </div>
+
+        <!-- SEO Settings -->
+        <div class="bg-white rounded-2xl border-2 border-[#000000] p-5 space-y-4">
+          <div class="flex items-center gap-2">
+            <i data-lucide="search" class="w-4 h-4 text-[#000000]"></i>
+            <h3 class="font-display font-extrabold text-sm text-[#000000]">SEO Title &amp; Meta Description</h3>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label for="pg-seo-title" class="block text-xs font-bold text-neutral-700 mb-1">Page Title (recommended 50–60 chars)</label>
+              <input id="pg-seo-title" type="text" value="${esc(curSeoTitle)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none" />
+            </div>
+            <div>
+              <label for="pg-seo-desc" class="block text-xs font-bold text-neutral-700 mb-1">Meta Description (recommended 140–160 chars)</label>
+              <textarea id="pg-seo-desc" rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none">${esc(curSeoDesc)}</textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filter & Search -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-1.5" id="pg-filter-tabs">
+            ${[
+              ['all', `All (${items.length})`],
+              ['headings', 'Headings'],
+              ['text', 'Paragraphs & Lists'],
+              ['links', 'Links & Buttons'],
+              ['modified', 'Modified Only'],
+            ].map(([k, lbl]) => `
+              <button type="button" data-pg-tab="${k}" class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${k === 'all' ? 'bg-[#000000] text-[#FFCC00]' : 'bg-white border border-neutral-200 text-neutral-700 hover:border-black'}">${esc(lbl)}</button>
+            `).join('')}
+          </div>
+          <input id="pg-search" type="search" placeholder="Search text or link…" class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white w-full sm:w-64 focus:border-black focus:outline-none" />
+        </div>
+
+        <div id="pg-items-list" class="space-y-3"></div>
+      </div>
+    `;
+    refreshIcons(main);
+    renderList();
+
+    document.getElementById('pg-back-btn')?.addEventListener('click', () => navigate('pages'));
+    document.getElementById('pg-seo-title')?.addEventListener('input', (e) => { curSeoTitle = e.target.value; });
+    document.getElementById('pg-seo-desc')?.addEventListener('input', (e) => { curSeoDesc = e.target.value; });
+    document.getElementById('pg-search')?.addEventListener('input', (e) => { searchQuery = e.target.value; renderList(); });
+    main.querySelectorAll('[data-pg-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.getAttribute('data-pg-tab');
+        main.querySelectorAll('[data-pg-tab]').forEach((b) => {
+          const active = b.getAttribute('data-pg-tab') === activeTab;
+          b.className = `px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${active ? 'bg-[#000000] text-[#FFCC00]' : 'bg-white border border-neutral-200 text-neutral-700 hover:border-black'}`;
+        });
+        renderList();
+      });
+    });
+
+    document.getElementById('pg-save-btn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('pg-save-btn');
+      btn.disabled = true;
+      try {
+        const blocks = items
+          .filter(isItemModified)
+          .map((it) => {
+            if (it.type === 'link') {
+              const out = {
+                type: 'link',
+                selector: it.selector,
+                tag: 'a',
+                originalText: it.originalText,
+                originalHref: it.originalHref,
+              };
+              if (!it.cardLinkOnly && it.text.trim() !== it.originalText.trim()) out.text = it.text.trim();
+              if (it.href.trim() !== it.originalHref.trim()) out.href = it.href.trim();
+              return out;
+            }
+            return {
+              type: 'text',
+              selector: it.selector,
+              tag: it.tag,
+              original: it.original,
+              value: it.value.trim(),
+            };
+          });
+
+        const payload = {
+          seo_title: curSeoTitle.trim() !== defaultSeoTitle.trim() ? curSeoTitle.trim() : null,
+          seo_description: curSeoDesc.trim() !== defaultSeoDesc.trim() ? curSeoDesc.trim() : null,
+          blocks,
+        };
+        await api(`/api/admin/pages/${encodeURIComponent(pageKey)}`, {
+          method: 'PUT',
+          body: payload,
+        });
+        try { sessionStorage.removeItem(`twm_page_override_${pageKey}`); } catch {}
+        toast(`Saved & published ${meta.label}!`);
+      } catch (err) {
+        toast(err.message || 'Could not save page content.', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('pg-reset-all')?.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: `Reset ${meta.label} to default?`,
+        message: 'This removes all custom text, SEO, and link overrides for this page and restores the original HTML content.',
+        confirmText: 'Reset Page',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api(`/api/admin/pages/${encodeURIComponent(pageKey)}`, { method: 'DELETE' });
+        try { sessionStorage.removeItem(`twm_page_override_${pageKey}`); } catch {}
+        toast(`${meta.label} reset to default.`);
+        renderPageEditor(pageKey);
+      } catch (err) {
+        toast(err.message || 'Reset failed.', 'error');
+      }
+    });
   }
 
   // --------------------------------------------------------------------------
