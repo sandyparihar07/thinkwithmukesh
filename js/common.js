@@ -353,11 +353,17 @@
             <a href="${PATH_PREFIX}contact.html" class="${navClass(activePage === 'contact')}">Contact</a>
           </nav>
 
-          <!-- Clean Action-Focused CTA -->
-          <div class="hidden lg:flex items-center">
+          <!-- Clean Action-Focused CTAs -->
+          <div class="hidden lg:flex items-center gap-2">
+            <a
+              href="${PATH_PREFIX}free-seo-audit.html"
+              class="px-4 py-2.5 rounded-xl bg-[#000000] text-[#FFCC00] font-extrabold text-sm hover:opacity-90 transition shadow-sm whitespace-nowrap"
+            >
+              Free SEO Audit
+            </a>
             <a
               href="${PATH_PREFIX}contact.html?journey=consulting"
-              class="px-5 py-2.5 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition shadow-sm"
+              class="px-4 py-2.5 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition shadow-sm whitespace-nowrap"
             >
               Book Consultation
             </a>
@@ -490,7 +496,13 @@
           <a href="${PATH_PREFIX}contact.html" class="${mobileNavClass(activePage === 'contact')}">Contact</a>
         </nav>
 
-        <div class="p-4 border-t border-neutral-200 bg-[#F7F7F7] shrink-0">
+        <div class="p-4 border-t border-neutral-200 bg-[#F7F7F7] shrink-0 space-y-2">
+          <a
+            href="${PATH_PREFIX}free-seo-audit.html"
+            class="block w-full text-center px-5 py-3 rounded-xl bg-[#000000] text-[#FFCC00] font-extrabold text-sm hover:opacity-90 transition shadow-sm"
+          >
+            Free SEO Audit
+          </a>
           <a
             href="${PATH_PREFIX}contact.html?journey=consulting"
             class="block w-full text-center px-5 py-3 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm hover:brightness-95 transition shadow-sm"

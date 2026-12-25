@@ -3,6 +3,8 @@
  * Backed by Supabase Postgres + Supabase Storage.
  */
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import {
   ALLOWED_ROBOTS,
   ALLOWED_STATUSES,
@@ -423,6 +425,379 @@ export default async function handler(req, res) {
       return sendJson(res, { redirects: rows || [] }, 200, {
         'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       });
+    }
+
+    // ------------------------------------------------------------------
+    // PUBLIC FREE SEO AUDIT ANALYSER (SSRF-safe on-page & technical check)
+    // ------------------------------------------------------------------
+    if (path === '/api/seo-audit' && method === 'POST') {
+      const body = await readJsonBody(req);
+      let rawUrl = String(body.url || '').trim();
+      if (!rawUrl) return sendJson(res, { error: 'Please enter a website URL.' }, 400);
+      if (!/^https?:\/\//i.test(rawUrl)) rawUrl = `https://${rawUrl}`;
+
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        return sendJson(res, { error: 'Please enter a valid website URL (e.g. https://example.com).' }, 400);
+      }
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        return sendJson(res, { error: 'Only http:// and https:// URLs are supported.' }, 400);
+      }
+
+      const isPrivateIp = (ip) => {
+        if (!ip) return true;
+        if (net.isIPv4(ip)) {
+          const [a, b] = ip.split('.').map(Number);
+          return (
+            a === 0 || a === 10 || a === 127 ||
+            (a === 169 && b === 254) ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) ||
+            a >= 224
+          );
+        }
+        const low = ip.toLowerCase();
+        return low === '::1' || low.startsWith('fc') || low.startsWith('fd') || low.startsWith('fe80');
+      };
+
+      const hostname = parsed.hostname.toLowerCase();
+      if (
+        hostname === 'localhost' ||
+        hostname.endsWith('.localhost') ||
+        hostname.endsWith('.local') ||
+        hostname.endsWith('.internal') ||
+        (net.isIP(hostname) && isPrivateIp(hostname))
+      ) {
+        return sendJson(res, { error: 'Private or local addresses cannot be audited.' }, 400);
+      }
+
+      try {
+        const records = await dns.lookup(hostname, { all: true });
+        if (!records.length || records.some((r) => isPrivateIp(r.address))) {
+          return sendJson(res, { error: 'Target domain resolves to a restricted address.' }, 400);
+        }
+      } catch {
+        return sendJson(res, { error: `Could not resolve domain "${hostname}". Please check the URL.` }, 400);
+      }
+
+      const fetchWithTimeout = async (targetUrl, timeoutMs = 9000) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          return await fetch(targetUrl, {
+            method: 'GET',
+            redirect: 'follow',
+            signal: ctrl.signal,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; ThinkWithM-SEO-Audit/1.0; +https://www.thinkwithm.com)',
+              Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+            },
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      const t0 = Date.now();
+      let response;
+      let html = '';
+      try {
+        response = await fetchWithTimeout(parsed.toString(), 10000);
+        html = await response.text();
+      } catch (err) {
+        return sendJson(res, {
+          error: err.name === 'AbortError'
+            ? 'The website took too long to respond (timed out after 10s).'
+            : 'Could not reach that website. Please verify it is live and publicly accessible.',
+        }, 502);
+      }
+      const loadMs = Date.now() - t0;
+      const finalUrl = response.url || parsed.toString();
+      const origin = new URL(finalUrl).origin;
+
+      // Helper regex extractors
+      const getMeta = (nameOrProp) => {
+        const re = new RegExp(
+          `<meta[^>]+(?:name|property)=["']${nameOrProp}["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${nameOrProp}["']`,
+          'i'
+        );
+        const m = html.match(re);
+        return m ? (m[1] ?? m[2] ?? '').trim() : '';
+      };
+
+      const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
+      const metaDesc = getMeta('description');
+      const robotsMeta = getMeta('robots');
+      const viewport = getMeta('viewport');
+      const ogTitle = getMeta('og:title');
+      const ogDesc = getMeta('og:description');
+      const ogImage = getMeta('og:image');
+      const twitterCard = getMeta('twitter:card');
+      const canonMatch = html.match(/<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']*)["']|<link[^>]+href=["']([^"']*)["'][^>]+rel=["']canonical["']/i);
+      const canonical = canonMatch ? (canonMatch[1] ?? canonMatch[2] ?? '').trim() : '';
+      const htmlLangMatch = html.match(/<html[^>]+lang=["']([^"']+)["']/i);
+      const htmlLang = htmlLangMatch ? htmlLangMatch[1].trim() : '';
+
+      const h1Matches = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => stripHtml(m[1]));
+      const h2Count = (html.match(/<h2[^>]*>/gi) || []).length;
+      const imgTags = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+      const missingAltCount = imgTags.filter((tag) => {
+        const alt = tag.match(/\balt=["']([^"']*)["']/i);
+        return !alt || !alt[1].trim();
+      }).length;
+      const schemaCount = (html.match(/<script[^>]+type=["']application\/ld\+json["'][^>]*>/gi) || []).length;
+      const linkHrefs = [...html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["']/gi)].map((m) => m[1].trim());
+      let internalLinks = 0;
+      let externalLinks = 0;
+      for (const h of linkHrefs) {
+        if (/^(mailto:|tel:|javascript:)/i.test(h)) continue;
+        if (h.startsWith('/') || h.startsWith(origin) || !/^https?:\/\//i.test(h)) internalLinks += 1;
+        else externalLinks += 1;
+      }
+      const plainText = stripHtml(html);
+      const wordCount = plainText ? plainText.split(/\s+/).filter(Boolean).length : 0;
+
+      // Parallel check for robots.txt & sitemap.xml
+      const [robotsOk, sitemapOk] = await Promise.all([
+        fetchWithTimeout(`${origin}/robots.txt`, 4500).then((r) => r.ok).catch(() => false),
+        fetchWithTimeout(`${origin}/sitemap.xml`, 4500).then((r) => r.ok).catch(() => false),
+      ]);
+
+      const checks = [];
+      const addCheck = (category, name, status, weight, detail, fix) => {
+        checks.push({ category, name, status, weight, detail, fix });
+      };
+
+      // Technical
+      addCheck(
+        'Technical',
+        'HTTPS / SSL Security',
+        finalUrl.startsWith('https://') ? 'pass' : 'error',
+        10,
+        finalUrl.startsWith('https://') ? 'Site is served securely over HTTPS.' : 'Site is not redirecting to HTTPS.',
+        'Install an SSL certificate and force all HTTP traffic to redirect (301) to HTTPS.'
+      );
+      addCheck(
+        'Technical',
+        'HTTP Status Code',
+        response.status >= 200 && response.status < 300 ? 'pass' : 'error',
+        8,
+        `Page returned HTTP ${response.status}.`,
+        'Ensure your main landing pages return HTTP 200 OK without broken redirects.'
+      );
+      addCheck(
+        'Technical',
+        'Server Response Time',
+        loadMs <= 1200 ? 'pass' : loadMs <= 2800 ? 'warning' : 'error',
+        6,
+        `Initial HTML responded in ${(loadMs / 1000).toFixed(2)}s.`,
+        'Enable CDN caching, optimise server/database queries, and compress assets.'
+      );
+      addCheck(
+        'Technical',
+        'Mobile Viewport Tag',
+        viewport ? 'pass' : 'error',
+        8,
+        viewport ? `Viewport set: ${viewport}` : 'Missing <meta name="viewport"> tag.',
+        'Add <meta name="viewport" content="width=device-width, initial-scale=1.0"> inside <head>.'
+      );
+      addCheck(
+        'Technical',
+        'robots.txt File',
+        robotsOk ? 'pass' : 'warning',
+        4,
+        robotsOk ? 'robots.txt is reachable.' : 'No robots.txt file found at the root.',
+        'Add a valid /robots.txt file pointing search engines to your sitemap.'
+      );
+      addCheck(
+        'Technical',
+        'XML Sitemap',
+        sitemapOk ? 'pass' : 'warning',
+        5,
+        sitemapOk ? 'sitemap.xml is reachable.' : 'No /sitemap.xml found.',
+        'Generate an XML sitemap and submit it in Google Search Console.'
+      );
+
+      // On-Page SEO
+      addCheck(
+        'On-Page SEO',
+        'Page Title Tag',
+        !title ? 'error' : title.length >= 30 && title.length <= 65 ? 'pass' : 'warning',
+        10,
+        !title ? 'Missing <title> tag.' : `Title length is ${title.length} chars: "${title.slice(0, 90)}"`,
+        'Write a unique, keyword-focused title between 50 and 60 characters.'
+      );
+      addCheck(
+        'On-Page SEO',
+        'Meta Description',
+        !metaDesc ? 'error' : metaDesc.length >= 110 && metaDesc.length <= 165 ? 'pass' : 'warning',
+        8,
+        !metaDesc ? 'Missing meta description.' : `Meta description length is ${metaDesc.length} chars.`,
+        'Add a compelling meta description between 140 and 160 characters to improve click-through rate.'
+      );
+      addCheck(
+        'On-Page SEO',
+        'Robots Indexing Directive',
+        /noindex/i.test(robotsMeta) ? 'error' : 'pass',
+        8,
+        /noindex/i.test(robotsMeta)
+          ? `Page blocks search indexing (${robotsMeta}).`
+          : robotsMeta ? `Indexing allowed (${robotsMeta}).` : 'No blocking noindex directive found.',
+        'Remove "noindex" from important public pages so Google can rank them.'
+      );
+      addCheck(
+        'On-Page SEO',
+        'Canonical URL',
+        canonical ? 'pass' : 'warning',
+        5,
+        canonical ? `Canonical URL set: ${canonical}` : 'Missing canonical link tag.',
+        'Add <link rel="canonical" href="YOUR-PREFERRED-URL" /> to prevent duplicate content issues.'
+      );
+      addCheck(
+        'On-Page SEO',
+        'H1 Main Heading',
+        h1Matches.length === 1 ? 'pass' : h1Matches.length === 0 ? 'error' : 'warning',
+        8,
+        h1Matches.length === 0
+          ? 'No <h1> heading found on the page.'
+          : h1Matches.length === 1
+            ? `Single H1 found: "${h1Matches[0].slice(0, 80)}"`
+            : `Found ${h1Matches.length} H1 tags (recommended: exactly 1).`,
+        'Use a single clear <h1> heading containing your primary topic/keyword.'
+      );
+      addCheck(
+        'On-Page SEO',
+        'H2 Subheadings Structure',
+        h2Count >= 1 ? 'pass' : 'warning',
+        4,
+        h2Count >= 1 ? `Found ${h2Count} H2 subheading(s).` : 'No H2 subheadings found.',
+        'Break long content into scannable sections using descriptive <h2> tags.'
+      );
+      addCheck(
+        'On-Page SEO',
+        'Content Depth (Word Count)',
+        wordCount >= 300 ? 'pass' : wordCount >= 120 ? 'warning' : 'error',
+        5,
+        `Detected approximately ${wordCount} words of visible text.`,
+        'Aim for 300–800+ helpful, original words on key landing pages (or confirm content is not JS-only).'
+      );
+      addCheck(
+        'On-Page SEO',
+        'HTML Language Attribute',
+        htmlLang ? 'pass' : 'warning',
+        2,
+        htmlLang ? `Language set to "${htmlLang}".` : 'Missing lang attribute on <html>.',
+        'Add lang="en" (or your site language) to the opening <html> tag.'
+      );
+
+      // Media, Links & Rich Data
+      addCheck(
+        'Media & Links',
+        'Image Alt Attributes',
+        imgTags.length === 0 || missingAltCount === 0 ? 'pass' : missingAltCount <= 2 ? 'warning' : 'error',
+        4,
+        imgTags.length === 0
+          ? 'No <img> tags detected.'
+          : missingAltCount === 0
+            ? `All ${imgTags.length} images have alt text.`
+            : `${missingAltCount} of ${imgTags.length} images are missing alt text.`,
+        'Add descriptive alt="..." attributes to every meaningful image for accessibility and image SEO.'
+      );
+      addCheck(
+        'Media & Links',
+        'Internal & External Links',
+        internalLinks >= 2 ? 'pass' : 'warning',
+        3,
+        `Found ${internalLinks} internal link(s) and ${externalLinks} external link(s).`,
+        'Add clear internal links between your key service, blog, and contact pages.'
+      );
+      addCheck(
+        'Social & AI SEO',
+        'Open Graph / Twitter Tags',
+        ogTitle && ogDesc ? 'pass' : ogTitle || ogDesc || ogImage || twitterCard ? 'warning' : 'error',
+        3,
+        ogTitle && ogDesc
+          ? `Open Graph tags configured (${ogImage ? 'with image' : 'missing og:image'}).`
+          : 'Missing complete Open Graph (og:title, og:description) tags.',
+        'Add og:title, og:description, og:image, and twitter:card tags for rich social shares.'
+      );
+      addCheck(
+        'Social & AI SEO',
+        'Structured Data (JSON-LD Schema)',
+        schemaCount > 0 ? 'pass' : 'warning',
+        4,
+        schemaCount > 0 ? `Detected ${schemaCount} JSON-LD schema block(s).` : 'No JSON-LD schema markup found.',
+        'Add Organization, WebPage, Service, or FAQ JSON-LD schema to boost visibility in Google & AI search.'
+      );
+
+      let totalWeight = 0;
+      let earnedWeight = 0;
+      let errorsCount = 0;
+      let warningsCount = 0;
+      let passedCount = 0;
+      for (const c of checks) {
+        totalWeight += c.weight;
+        if (c.status === 'pass') {
+          earnedWeight += c.weight;
+          passedCount += 1;
+        } else if (c.status === 'warning') {
+          earnedWeight += c.weight * 0.5;
+          warningsCount += 1;
+        } else {
+          errorsCount += 1;
+        }
+      }
+      const score = totalWeight > 0 ? Math.round((earnedWeight / totalWeight) * 100) : 0;
+
+      return sendJson(res, {
+        url: finalUrl,
+        domain: hostname,
+        audited_at: utcNowIso(),
+        load_ms: loadMs,
+        score,
+        errors_count: errorsCount,
+        warnings_count: warningsCount,
+        passed_count: passedCount,
+        total_checks: checks.length,
+        checks,
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // PUBLIC EMAIL LEAD CAPTURE (Free SEO Audit PDF Download Gate)
+    // ------------------------------------------------------------------
+    if (path === '/api/email-leads' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase().slice(0, 200);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(res, { error: 'Please enter a valid email address.' }, 400);
+      }
+      const website_url = String(body.website_url || '').trim().slice(0, 500);
+      const seo_score = Math.max(0, Math.min(100, parseInt(body.seo_score, 10) || 0));
+      const errors_count = Math.max(0, parseInt(body.errors_count, 10) || 0);
+      const warnings_count = Math.max(0, parseInt(body.warnings_count, 10) || 0);
+      const passed_count = Math.max(0, parseInt(body.passed_count, 10) || 0);
+      const source = String(body.source || 'seo-audit').trim().slice(0, 60);
+
+      const { data: saved, error } = await supabase
+        .from('email_leads')
+        .insert({
+          email,
+          website_url,
+          seo_score,
+          errors_count,
+          warnings_count,
+          passed_count,
+          source,
+          created_at: utcNowIso(),
+        })
+        .select('id')
+        .single();
+      if (error) throw error;
+      return sendJson(res, { ok: true, id: saved?.id }, 201);
     }
 
     // ------------------------------------------------------------------
@@ -1427,6 +1802,70 @@ export default async function handler(req, res) {
         if (error) throw error;
         return sendJson(res, { ok: true });
       }
+    }
+
+    // ------------------------------------------------------------------
+    // ADMIN EMAIL DATA (SEO AUDIT LEADS) ROUTES
+    // ------------------------------------------------------------------
+    if (path === '/api/admin/email-leads' && method === 'GET') {
+      const search = (qs.q || '').trim();
+      const page = Math.max(1, parseInt(qs.page || '1', 10) || 1);
+      const limit = Math.max(1, Math.min(100, parseInt(qs.limit || '25', 10) || 25));
+
+      let query = supabase.from('email_leads').select('*', { count: 'exact' });
+      if (search) {
+        const safe = search.replace(/[%_,]/g, ' ');
+        query = query.or(`email.ilike.%${safe}%,website_url.ilike.%${safe}%`);
+      }
+      query = query.order('created_at', { ascending: false });
+      const from = (page - 1) * limit;
+      const to = from + limit - 1;
+      const { data: rows, count, error } = await query.range(from, to);
+      if (error) throw error;
+      const total = count || 0;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return sendJson(res, {
+        leads: rows || [],
+        total,
+        pagination: {
+          page: Math.min(page, totalPages),
+          limit,
+          total,
+          total_pages: totalPages,
+          has_prev: page > 1,
+          has_next: page < totalPages,
+        },
+      });
+    }
+
+    if (path === '/api/admin/email-leads/export' && method === 'GET') {
+      const { data: rows, error } = await supabase
+        .from('email_leads')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['ID', 'Date', 'Email', 'Website URL', 'SEO Score', 'Errors', 'Warnings', 'Passed', 'Source'];
+      const lines = [
+        header.join(','),
+        ...(rows || []).map((r) =>
+          [r.id, r.created_at, r.email, r.website_url, r.seo_score, r.errors_count, r.warnings_count, r.passed_count, r.source]
+            .map(csvEsc).join(',')
+        ),
+      ];
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="thinkwithm-email-data.csv"');
+      res.end(lines.join('\n'));
+      return;
+    }
+
+    const emailLeadMatch = path.match(/^\/api\/admin\/email-leads\/(\d+)$/);
+    if (emailLeadMatch && method === 'DELETE') {
+      const lid = Number(emailLeadMatch[1]);
+      const { error } = await supabase.from('email_leads').delete().eq('id', lid);
+      if (error) throw error;
+      return sendJson(res, { ok: true });
     }
 
     return sendJson(res, { error: 'Endpoint not found.' }, 404);

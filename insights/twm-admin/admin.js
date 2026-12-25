@@ -322,6 +322,7 @@
         await ensureMetaLoaded();
         await renderEditor(opts.postId ?? null);
       } else if (view === 'enquiries') await renderEnquiries(opts);
+      else if (view === 'email-data') await renderEmailData(opts);
       else if (view === 'pages') await renderPages();
       else if (view === 'page-editor') await renderPageEditor(opts.pageKey);
       else if (view === 'redirects') await renderRedirects();
@@ -1846,6 +1847,130 @@
         }
       })
     );
+  }
+
+  // --------------------------------------------------------------------------
+  // 3A. EMAIL DATA VIEW (Free SEO Audit Leads)
+  // --------------------------------------------------------------------------
+  async function renderEmailData(opts = {}) {
+    const q = opts.q !== undefined ? opts.q : '';
+    const page = opts.page || 1;
+    setTopbar(
+      'Email Data',
+      `<a href="/api/admin/email-leads/export" class="px-4 py-2 rounded-xl bg-[#000000] text-[#FFCC00] font-extrabold text-xs hover:opacity-90 inline-flex items-center gap-1.5">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i><span>Export CSV</span>
+      </a>`
+    );
+    const main = document.getElementById('cms-main');
+    main.innerHTML = `<div class="py-12 text-center text-sm text-neutral-500">Loading email leads…</div>`;
+
+    let data = null;
+    try {
+      const qs = new URLSearchParams({ q, page: String(page), limit: '25' });
+      data = await api(`/api/admin/email-leads?${qs.toString()}`);
+    } catch {
+      main.innerHTML = `
+        <div class="rounded-2xl border-2 border-amber-400 bg-amber-50 p-6 text-amber-900 space-y-2">
+          <div class="text-base font-extrabold">One-time Supabase setup required</div>
+          <p class="text-xs">Run <code>supabase/migration_email_leads.sql</code> in Supabase SQL Editor, then refresh this tab.</p>
+        </div>`;
+      return;
+    }
+
+    const badge = document.getElementById('nav-count-email-data');
+    if (badge) {
+      badge.textContent = data.total || 0;
+      badge.classList.toggle('hidden', !data.total);
+    }
+
+    const pag = data.pagination || { page: 1, total_pages: 1, has_prev: false, has_next: false };
+    main.innerHTML = `
+      <div class="space-y-5">
+        <div class="bg-white rounded-2xl border-2 border-[#000000] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="font-display font-extrabold text-base text-[#000000]">Captured Email Leads (${data.total || 0})</h3>
+            <p class="text-xs text-neutral-600 mt-0.5">Visitors who unlocked &amp; downloaded the Free SEO Audit PDF report.</p>
+          </div>
+          <input id="ed-search" type="search" value="${esc(q)}" placeholder="Search email or website…" class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs w-full sm:w-64 focus:border-black focus:outline-none" />
+        </div>
+
+        <div class="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-[#F7F7F7] border-b border-neutral-200 text-[11px] font-extrabold uppercase tracking-wider text-neutral-500">
+                <tr>
+                  <th class="px-4 py-3">Date</th>
+                  <th class="px-4 py-3">Email Address</th>
+                  <th class="px-4 py-3">Website Audited</th>
+                  <th class="px-4 py-3">SEO Score</th>
+                  <th class="px-4 py-3">Issues</th>
+                  <th class="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100 text-xs">
+                ${data.leads && data.leads.length
+                  ? data.leads.map((l) => `
+                    <tr class="hover:bg-neutral-50">
+                      <td class="px-4 py-3 text-neutral-500 whitespace-nowrap">${esc(formatShortDate(l.created_at))}</td>
+                      <td class="px-4 py-3 font-bold text-[#000000]">
+                        <a href="mailto:${esc(l.email)}" class="hover:underline">${esc(l.email)}</a>
+                      </td>
+                      <td class="px-4 py-3 text-neutral-700 break-all">
+                        ${l.website_url ? `<a href="${esc(l.website_url)}" target="_blank" rel="noopener" class="hover:underline">${esc(l.website_url)}</a>` : '—'}
+                      </td>
+                      <td class="px-4 py-3">
+                        <span class="px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${l.seo_score >= 80 ? 'bg-emerald-100 text-emerald-800' : l.seo_score >= 55 ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-700'}">${esc(l.seo_score)}/100</span>
+                      </td>
+                      <td class="px-4 py-3 whitespace-nowrap">
+                        <span class="text-red-600 font-bold">${esc(l.errors_count)} err</span> ·
+                        <span class="text-amber-700 font-bold">${esc(l.warnings_count)} warn</span>
+                      </td>
+                      <td class="px-4 py-3 text-right whitespace-nowrap">
+                        <button type="button" data-lead-del="${l.id}" class="inline-flex p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                      </td>
+                    </tr>`).join('')
+                  : '<tr><td colspan="6" class="px-6 py-12 text-center text-sm text-neutral-500">No email leads captured yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+          ${pag.total_pages > 1 ? `
+            <div class="p-4 border-t border-neutral-200 flex items-center justify-between text-xs">
+              <span class="text-neutral-500">Page ${pag.page} of ${pag.total_pages}</span>
+              <div class="flex gap-2">
+                <button type="button" id="ed-prev" ${pag.has_prev ? '' : 'disabled'} class="px-3 py-1.5 rounded-lg border border-neutral-300 font-bold disabled:opacity-40">Previous</button>
+                <button type="button" id="ed-next" ${pag.has_next ? '' : 'disabled'} class="px-3 py-1.5 rounded-lg border border-neutral-300 font-bold disabled:opacity-40">Next</button>
+              </div>
+            </div>` : ''}
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    let searchTimer = null;
+    document.getElementById('ed-search')?.addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => renderEmailData({ q: e.target.value, page: 1 }), 250);
+    });
+    document.getElementById('ed-prev')?.addEventListener('click', () => renderEmailData({ q, page: page - 1 }));
+    document.getElementById('ed-next')?.addEventListener('click', () => renderEmailData({ q, page: page + 1 }));
+    main.querySelectorAll('[data-lead-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: 'Delete email lead?',
+          message: 'This will permanently remove this email record from Supabase.',
+          confirmText: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/email-leads/${btn.getAttribute('data-lead-del')}`, { method: 'DELETE' });
+          toast('Lead deleted.');
+          renderEmailData({ q, page });
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
   }
 
   // --------------------------------------------------------------------------

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-MW55JSTN"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Run a free instant SEO audit on your website. Check your SEO score, errors, warnings, technical health, and download a full PDF report — ThinkWithM." />
+  <title>Free SEO Audit — Instant Website SEO Checker | ThinkWithM</title>
+  <link rel="icon" href="assets/thinkwithm-icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700&family=Open+Sans:wght@400;600&family=Poppins:wght@500;600;800&family=Roboto:wght@400;500&display=swap" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body data-page="seo-audit" class="min-h-screen bg-white text-[#000000] selection:bg-[#FFCC00] selection:text-[#000000]">
+  <div id="twm-header"></div>
+
+  <main class="py-12 md:py-20">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+
+      <!-- Hero & URL Input -->
+      <section class="text-center space-y-5 max-w-3xl mx-auto">
+        <span class="inline-block px-3.5 py-1 rounded-full bg-[#FFCC00] text-[#000000] text-xs font-extrabold uppercase tracking-wide">
+          Free Instant Tool • 18 Technical &amp; On-Page Checks
+        </span>
+        <h1 class="text-3xl sm:text-5xl font-extrabold text-[#000000] leading-tight font-display">
+          Free Website SEO Audit
+        </h1>
+        <p class="text-base sm:text-lg text-neutral-700 leading-relaxed">
+          Enter your website address to get an instant SEO score, discover critical errors hurting your rankings, and download your full step-by-step PDF report.
+        </p>
+
+        <form id="seo-audit-form" class="pt-3 flex flex-col sm:flex-row gap-3 max-w-2xl mx-auto">
+          <div class="flex-1 relative">
+            <i data-lucide="globe" class="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input
+              id="seo-audit-url"
+              type="text"
+              required
+              placeholder="Enter your website URL (e.g. yourwebsite.com)"
+              autocomplete="url"
+              class="w-full pl-11 pr-4 py-4 rounded-2xl border-2 border-[#000000] text-sm sm:text-base font-medium focus:outline-none focus:ring-2 focus:ring-[#FFCC00]"
+            />
+          </div>
+          <button
+            id="seo-audit-btn"
+            type="submit"
+            class="px-8 py-4 rounded-2xl bg-[#FFCC00] text-[#000000] font-extrabold text-sm sm:text-base hover:brightness-95 transition shadow-md inline-flex items-center justify-center gap-2 shrink-0"
+          >
+            <i data-lucide="search" class="w-4 h-4"></i>
+            <span>Analyse</span>
+          </button>
+        </form>
+
+        <p class="text-xs text-neutral-500">
+          Checks HTTPS, speed, Title, Meta Description, Headings, Alt tags, Canonical, Robots, Sitemap, Open Graph &amp; JSON-LD Schema.
+        </p>
+      </section>
+
+      <!-- Error State -->
+      <div id="seo-audit-error" class="hidden max-w-2xl mx-auto rounded-2xl border-2 border-red-300 bg-red-50 p-5 text-sm font-bold text-red-700 text-center"></div>
+
+      <!-- Loading State -->
+      <div id="seo-audit-loading" class="hidden max-w-2xl mx-auto rounded-3xl bg-[#F7F7F7] border border-neutral-200 p-10 text-center space-y-4">
+        <div class="w-12 h-12 mx-auto rounded-full border-4 border-neutral-200 border-t-[#000000] animate-spin"></div>
+        <h2 class="text-lg font-extrabold text-[#000000] font-display">Analysing your website…</h2>
+        <p class="text-sm text-neutral-600">Checking technical health, on-page SEO signals, sitemap, robots.txt, and structured data.</p>
+      </div>
+
+      <!-- Audit Results -->
+      <section id="seo-audit-results" class="hidden space-y-8"></section>
+
+      <!-- What We Check -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4">
+        <div class="rounded-3xl bg-[#F7F7F7] border border-neutral-200 p-6 space-y-2.5">
+          <div class="w-10 h-10 rounded-xl bg-[#000000] text-[#FFCC00] flex items-center justify-center">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <h2 class="text-base font-extrabold text-[#000000]">Technical SEO Health</h2>
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">HTTPS security, HTTP status, response speed, mobile viewport, robots.txt, and XML sitemap verification.</p>
+        </div>
+        <div class="rounded-3xl bg-[#F7F7F7] border border-neutral-200 p-6 space-y-2.5">
+          <div class="w-10 h-10 rounded-xl bg-[#000000] text-[#FFCC00] flex items-center justify-center">
+            <i data-lucide="file-search" class="w-5 h-5"></i>
+          </div>
+          <h2 class="text-base font-extrabold text-[#000000]">On-Page Optimisation</h2>
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">Title tag, meta description, indexing directives, canonical URL, H1/H2 hierarchy, word count, and image alt tags.</p>
+        </div>
+        <div class="rounded-3xl bg-[#F7F7F7] border border-neutral-200 p-6 space-y-2.5">
+          <div class="w-10 h-10 rounded-xl bg-[#FFCC00] text-[#000000] flex items-center justify-center">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <h2 class="text-base font-extrabold text-[#000000]">Social &amp; AI Search Readiness</h2>
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">Open Graph social tags and JSON-LD Schema markup readiness for Google AI Overviews and generative engines.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Email-Only PDF Download Modal -->
+  <div id="seo-modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="seo-modal-title">
+    <div class="bg-white rounded-3xl border-2 border-[#000000] shadow-2xl max-w-md w-full p-7 space-y-5 relative">
+      <button type="button" id="seo-modal-close" class="absolute top-4 right-4 p-2 rounded-xl text-neutral-500 hover:bg-neutral-100 hover:text-black" aria-label="Close modal">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="space-y-2 pr-8">
+        <span class="inline-block px-2.5 py-0.5 rounded-full bg-[#FFCC00] text-[#000000] text-[10px] font-extrabold uppercase tracking-wider">
+          Full PDF Report
+        </span>
+        <h2 id="seo-modal-title" class="text-2xl font-extrabold text-[#000000] font-display leading-tight">
+          Are you serious about your site?
+        </h2>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Enter your email address below to unlock and download the complete PDF SEO audit report with every issue and fix recommendation.
+        </p>
+      </div>
+
+      <form id="seo-lead-form" class="space-y-3">
+        <div>
+          <label for="seo-lead-email" class="block text-xs font-bold text-neutral-700 mb-1">Email Address *</label>
+          <input
+            id="seo-lead-email"
+            type="email"
+            required
+            placeholder="you@company.com"
+            autocomplete="email"
+            class="w-full px-4 py-3 rounded-xl border-2 border-neutral-300 focus:border-[#000000] text-sm font-medium focus:outline-none"
+          />
+        </div>
+        <div id="seo-lead-error" class="hidden text-xs font-bold text-red-600"></div>
+        <button
+          id="seo-lead-submit"
+          type="submit"
+          class="w-full py-3.5 px-5 rounded-xl bg-[#000000] text-[#FFCC00] font-extrabold text-sm hover:opacity-90 transition inline-flex items-center justify-center gap-2"
+        >
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Download Full PDF Report</span>
+        </button>
+      </form>
+
+      <p class="text-[11px] text-neutral-400 text-center">
+        No spam — just your instant report and actionable SEO tips.
+      </p>
+    </div>
+  </div>
+
+  <div id="twm-footer"></div>
+
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
+  <script src="js/batti-views.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/seo-audit.js"></script>
+</body>
+</html>
