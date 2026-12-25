@@ -316,6 +316,7 @@ CREATE TABLE IF NOT EXISTS public.email_leads (
   warnings_count INTEGER NOT NULL DEFAULT 0,
   passed_count INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL DEFAULT 'seo-audit',
+  report_json JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

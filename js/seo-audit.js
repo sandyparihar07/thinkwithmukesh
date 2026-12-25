@@ -352,6 +352,7 @@
             warnings_count: lastAudit.warnings_count,
             passed_count: lastAudit.passed_count,
             source: 'seo-audit',
+            report_json: lastAudit,
           }),
         });
         const data = await res.json().catch(() => ({}));

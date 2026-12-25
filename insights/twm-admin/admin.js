@@ -1925,8 +1925,10 @@
                         <span class="text-red-600 font-bold">${esc(l.errors_count)} err</span> ·
                         <span class="text-amber-700 font-bold">${esc(l.warnings_count)} warn</span>
                       </td>
-                      <td class="px-4 py-3 text-right whitespace-nowrap">
-                        <button type="button" data-lead-del="${l.id}" class="inline-flex p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                      <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                        <button type="button" data-lead-view="${l.id}" class="inline-flex p-1.5 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100" title="View Report" aria-label="View Report"><i data-lucide="eye" class="w-3.5 h-3.5"></i></button>
+                        <button type="button" data-lead-pdf="${l.id}" class="inline-flex p-1.5 rounded-lg bg-[#000000] text-[#FFCC00] hover:opacity-90" title="Download PDF Report" aria-label="Download PDF Report"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>
+                        <button type="button" data-lead-del="${l.id}" class="inline-flex p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" title="Delete" aria-label="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                       </td>
                     </tr>`).join('')
                   : '<tr><td colspan="6" class="px-6 py-12 text-center text-sm text-neutral-500">No email leads captured yet.</td></tr>'}
@@ -1953,6 +1955,221 @@
     });
     document.getElementById('ed-prev')?.addEventListener('click', () => renderEmailData({ q, page: page - 1 }));
     document.getElementById('ed-next')?.addEventListener('click', () => renderEmailData({ q, page: page + 1 }));
+    const getLeadDomain = (lead) => {
+      if (lead.report_json && lead.report_json.domain) return lead.report_json.domain;
+      try { return new URL(lead.website_url).hostname; } catch { return lead.website_url || 'website'; }
+    };
+
+    const downloadLeadPdf = (lead) => {
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        toast('PDF library failed to load. Refresh the page and try again.', 'error');
+        return;
+      }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const margin = 40;
+      const contentW = pageW - margin * 2;
+      const domain = getLeadDomain(lead);
+      const report = lead.report_json && typeof lead.report_json === 'object' ? lead.report_json : null;
+      const checks = report && Array.isArray(report.checks) ? report.checks : [];
+
+      doc.setFillColor(0, 0, 0);
+      doc.rect(0, 0, pageW, 112, 'F');
+      doc.setFillColor(255, 204, 0);
+      doc.rect(0, 108, pageW, 4, 'F');
+
+      doc.setTextColor(255, 204, 0);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text('THINKWITHM  •  WEBSITE SEO AUDIT REPORT', margin, 36);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(22);
+      doc.text(domain, margin, 66);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(210, 210, 210);
+      doc.text(`URL: ${lead.website_url || '—'}`, margin, 84);
+      doc.text(`Audited: ${new Date(lead.created_at).toLocaleString('en-IN')}  •  Lead: ${lead.email}`, margin, 98);
+
+      let y = 136;
+      const boxW = (contentW - 24) / 4;
+      const kpis = [
+        { label: 'SEO SCORE', val: `${lead.seo_score}/100`, fill: [255, 204, 0], fg: [0, 0, 0] },
+        { label: 'ERRORS', val: String(lead.errors_count), fill: [254, 226, 226], fg: [185, 28, 28] },
+        { label: 'WARNINGS', val: String(lead.warnings_count), fill: [254, 243, 199], fg: [161, 98, 7] },
+        { label: 'PASSED', val: String(lead.passed_count), fill: [209, 250, 229], fg: [4, 120, 87] },
+      ];
+      kpis.forEach((k, i) => {
+        const x = margin + i * (boxW + 8);
+        doc.setFillColor(...k.fill);
+        doc.roundedRect(x, y, boxW, 62, 8, 8, 'F');
+        doc.setTextColor(...k.fg);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(20);
+        doc.text(k.val, x + boxW / 2, y + 32, { align: 'center' });
+        doc.setFontSize(8);
+        doc.text(k.label, x + boxW / 2, y + 48, { align: 'center' });
+      });
+
+      y += 88;
+      doc.setTextColor(0, 0, 0);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.text(checks.length ? `Detailed SEO Audit Findings (${checks.length} Checks)` : 'Audit Summary', margin, y);
+      y += 18;
+
+      if (!checks.length) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.setTextColor(80, 80, 80);
+        const note = doc.splitTextToSize(
+          'This lead was recorded before full per-check report storage was enabled. Summary counts are shown above. New audits automatically store every detailed check and fix step.',
+          contentW
+        );
+        doc.text(note, margin, y);
+      } else {
+        const sorted = [...checks].sort((a, b) => {
+          const rank = { error: 0, warning: 1, pass: 2 };
+          return (rank[a.status] ?? 2) - (rank[b.status] ?? 2);
+        });
+        sorted.forEach((chk) => {
+          const detailLines = doc.splitTextToSize(String(chk.detail || ''), contentW - 24);
+          const fixLines = chk.status === 'pass' ? [] : doc.splitTextToSize(`Fix: ${chk.fix}`, contentW - 24);
+          const cardH = 32 + detailLines.length * 12 + (fixLines.length ? fixLines.length * 12 + 6 : 0);
+          if (y + cardH > pageH - 48) {
+            doc.addPage();
+            y = 40;
+          }
+          doc.setFillColor(247, 247, 247);
+          doc.setDrawColor(220, 220, 220);
+          doc.roundedRect(margin, y, contentW, cardH, 6, 6, 'FD');
+
+          const pill =
+            chk.status === 'pass'
+              ? { text: 'PASS', bg: [209, 250, 229], fg: [4, 120, 87] }
+              : chk.status === 'warning'
+                ? { text: 'WARNING', bg: [254, 243, 199], fg: [161, 98, 7] }
+                : { text: 'ERROR', bg: [254, 226, 226], fg: [185, 28, 28] };
+          doc.setFillColor(...pill.bg);
+          doc.roundedRect(pageW - margin - 66, y + 9, 54, 15, 4, 4, 'F');
+          doc.setTextColor(...pill.fg);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          doc.text(pill.text, pageW - margin - 39, y + 19, { align: 'center' });
+
+          doc.setTextColor(0, 0, 0);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10.5);
+          doc.text(`${chk.name}  (${chk.category})`, margin + 12, y + 20);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9);
+          doc.setTextColor(70, 70, 70);
+          doc.text(detailLines, margin + 12, y + 34);
+          if (fixLines.length) {
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(15, 15, 15);
+            doc.text(fixLines, margin + 12, y + 34 + detailLines.length * 12 + 4);
+          }
+          y += cardH + 10;
+        });
+      }
+
+      const safeDomain = domain.replace(/[^a-z0-9.-]/gi, '-');
+      doc.save(`ThinkWithM-SEO-Audit-${safeDomain}.pdf`);
+      toast(`Downloaded report for ${domain}.`);
+    };
+
+    const openLeadReportModal = (lead) => {
+      const domain = getLeadDomain(lead);
+      const report = lead.report_json && typeof lead.report_json === 'object' ? lead.report_json : null;
+      const checks = report && Array.isArray(report.checks) ? [...report.checks].sort((a, b) => {
+        const rank = { error: 0, warning: 1, pass: 2 };
+        return (rank[a.status] ?? 2) - (rank[b.status] ?? 2);
+      }) : [];
+
+      openModal(`
+        <div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div class="bg-white rounded-2xl border-2 border-[#000000] shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+            <div class="px-6 py-4 bg-[#000000] text-white flex items-center justify-between gap-3 shrink-0">
+              <div class="min-w-0">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#FFCC00]">SEO Audit Report</div>
+                <h3 class="font-display font-extrabold text-base truncate">${esc(domain)}</h3>
+                <div class="text-[11px] text-neutral-300 truncate">${esc(lead.email)} • ${esc(formatDate(lead.created_at))}</div>
+              </div>
+              <button type="button" data-modal-close class="p-1.5 rounded-lg hover:bg-white/10" aria-label="Close">
+                <i data-lucide="x" class="w-5 h-5"></i>
+              </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto twm-scroll space-y-5">
+              <div class="grid grid-cols-4 gap-3 text-center">
+                <div class="rounded-xl bg-[#FFCC00] text-[#000000] p-3">
+                  <div class="text-xl font-extrabold">${esc(lead.seo_score)}/100</div>
+                  <div class="text-[10px] font-extrabold uppercase">Score</div>
+                </div>
+                <div class="rounded-xl bg-red-50 border border-red-200 text-red-700 p-3">
+                  <div class="text-xl font-extrabold">${esc(lead.errors_count)}</div>
+                  <div class="text-[10px] font-extrabold uppercase">Errors</div>
+                </div>
+                <div class="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 p-3">
+                  <div class="text-xl font-extrabold">${esc(lead.warnings_count)}</div>
+                  <div class="text-[10px] font-extrabold uppercase">Warnings</div>
+                </div>
+                <div class="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 p-3">
+                  <div class="text-xl font-extrabold">${esc(lead.passed_count)}</div>
+                  <div class="text-[10px] font-extrabold uppercase">Passed</div>
+                </div>
+              </div>
+
+              ${checks.length
+                ? `<div class="space-y-2.5">
+                    ${checks.map((chk) => `
+                      <div class="rounded-xl bg-[#F7F7F7] border border-neutral-200 p-3.5 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs font-extrabold text-[#000000]">${esc(chk.name)} <span class="text-neutral-400 font-semibold">(${esc(chk.category)})</span></span>
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${chk.status === 'pass' ? 'bg-emerald-100 text-emerald-800' : chk.status === 'warning' ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-700'}">${esc(chk.status)}</span>
+                        </div>
+                        <p class="text-[11px] text-neutral-600">${esc(chk.detail)}</p>
+                        ${chk.status !== 'pass' && chk.fix ? `<p class="text-[11px] text-[#000000] font-semibold">Fix: ${esc(chk.fix)}</p>` : ''}
+                      </div>`).join('')}
+                  </div>`
+                : `<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                    Detailed per-check data was not saved for this older lead. Summary counts are available above and in the PDF download.
+                  </div>`}
+            </div>
+
+            <div class="px-6 py-3.5 border-t border-neutral-200 bg-[#F7F7F7] flex items-center justify-end gap-2 shrink-0">
+              <button type="button" data-modal-close class="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-200">Close</button>
+              <button type="button" id="modal-lead-pdf" class="px-4 py-2 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold hover:opacity-90 inline-flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i><span>Download PDF</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `);
+      document.getElementById('modal-lead-pdf')?.addEventListener('click', () => downloadLeadPdf(lead));
+    };
+
+    main.querySelectorAll('[data-lead-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lid = Number(btn.getAttribute('data-lead-view'));
+        const lead = (data.leads || []).find((x) => x.id === lid);
+        if (lead) openLeadReportModal(lead);
+      });
+    });
+
+    main.querySelectorAll('[data-lead-pdf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lid = Number(btn.getAttribute('data-lead-pdf'));
+        const lead = (data.leads || []).find((x) => x.id === lid);
+        if (lead) downloadLeadPdf(lead);
+      });
+    });
+
     main.querySelectorAll('[data-lead-del]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const ok = await confirmDialog({

@@ -781,8 +781,31 @@ export default async function handler(req, res) {
       const warnings_count = Math.max(0, parseInt(body.warnings_count, 10) || 0);
       const passed_count = Math.max(0, parseInt(body.passed_count, 10) || 0);
       const source = String(body.source || 'seo-audit').trim().slice(0, 60);
+      const report_json =
+        body.report_json && typeof body.report_json === 'object' && Array.isArray(body.report_json.checks)
+          ? {
+              url: String(body.report_json.url || website_url).slice(0, 500),
+              domain: String(body.report_json.domain || '').slice(0, 200),
+              audited_at: String(body.report_json.audited_at || utcNowIso()).slice(0, 60),
+              load_ms: Number(body.report_json.load_ms) || 0,
+              score: seo_score,
+              errors_count,
+              warnings_count,
+              passed_count,
+              total_checks: body.report_json.checks.length,
+              checks: body.report_json.checks.slice(0, 40).map((c) => ({
+                category: String(c.category || '').slice(0, 60),
+                name: String(c.name || '').slice(0, 120),
+                status: ['pass', 'warning', 'error'].includes(c.status) ? c.status : 'warning',
+                weight: Number(c.weight) || 0,
+                detail: String(c.detail || '').slice(0, 500),
+                fix: String(c.fix || '').slice(0, 500),
+              })),
+            }
+          : null;
 
-      const { data: saved, error } = await supabase
+      let saved = null;
+      let insertRes = await supabase
         .from('email_leads')
         .insert({
           email,
@@ -792,11 +815,30 @@ export default async function handler(req, res) {
           warnings_count,
           passed_count,
           source,
+          report_json,
           created_at: utcNowIso(),
         })
         .select('id')
         .single();
-      if (error) throw error;
+      if (insertRes.error) {
+        // Gracefully fall back if report_json column hasn't been added yet
+        insertRes = await supabase
+          .from('email_leads')
+          .insert({
+            email,
+            website_url,
+            seo_score,
+            errors_count,
+            warnings_count,
+            passed_count,
+            source,
+            created_at: utcNowIso(),
+          })
+          .select('id')
+          .single();
+        if (insertRes.error) throw insertRes.error;
+      }
+      saved = insertRes.data;
       return sendJson(res, { ok: true, id: saved?.id }, 201);
     }
 
