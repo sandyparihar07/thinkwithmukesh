@@ -324,6 +324,7 @@
       } else if (view === 'enquiries') await renderEnquiries(opts);
       else if (view === 'pages') await renderPages();
       else if (view === 'page-editor') await renderPageEditor(opts.pageKey);
+      else if (view === 'redirects') await renderRedirects();
       else if (view === 'categories') await renderCategories();
       else if (view === 'tags') await renderTags();
       else if (view === 'media') await renderMediaLibrary();
@@ -2096,6 +2097,9 @@
     const defaultSeoDesc = extracted.seoDescription;
     let curSeoTitle = saved && saved.seo_title != null ? saved.seo_title : defaultSeoTitle;
     let curSeoDesc = saved && saved.seo_description != null ? saved.seo_description : defaultSeoDesc;
+    let curRobots = saved && saved.robots ? saved.robots : 'index, follow';
+    let curCanonical = saved && saved.canonical_url ? saved.canonical_url : '';
+    let curSchema = saved && saved.schema_json ? saved.schema_json : '';
 
     const savedBySelector = {};
     (saved && Array.isArray(saved.blocks) ? saved.blocks : []).forEach((b) => {
@@ -2239,7 +2243,7 @@
         <div class="bg-white rounded-2xl border-2 border-[#000000] p-5 space-y-4">
           <div class="flex items-center gap-2">
             <i data-lucide="search" class="w-4 h-4 text-[#000000]"></i>
-            <h3 class="font-display font-extrabold text-sm text-[#000000]">SEO Title &amp; Meta Description</h3>
+            <h3 class="font-display font-extrabold text-sm text-[#000000]">SEO, Indexing, Canonical &amp; Schema</h3>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -2250,6 +2254,30 @@
               <label for="pg-seo-desc" class="block text-xs font-bold text-neutral-700 mb-1">Meta Description (recommended 140–160 chars)</label>
               <textarea id="pg-seo-desc" rows="2" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none">${esc(curSeoDesc)}</textarea>
             </div>
+            <div>
+              <label for="pg-robots" class="block text-xs font-bold text-neutral-700 mb-1">Robots Meta (Index / Follow)</label>
+              <select id="pg-robots" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm bg-white focus:border-black focus:outline-none">
+                <option value="index, follow" ${curRobots === 'index, follow' ? 'selected' : ''}>index, follow (Default — show in Google)</option>
+                <option value="noindex, follow" ${curRobots === 'noindex, follow' ? 'selected' : ''}>noindex, follow (Hide from Google, follow links)</option>
+                <option value="index, nofollow" ${curRobots === 'index, nofollow' ? 'selected' : ''}>index, nofollow (Show in Google, don't follow links)</option>
+                <option value="noindex, nofollow" ${curRobots === 'noindex, nofollow' ? 'selected' : ''}>noindex, nofollow (Hide completely)</option>
+              </select>
+            </div>
+            <div>
+              <label for="pg-canonical" class="block text-xs font-bold text-neutral-700 mb-1">Canonical URL (optional)</label>
+              <input id="pg-canonical" type="url" value="${esc(curCanonical)}" placeholder="https://www.thinkwithm.com${esc(meta.url)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none" />
+            </div>
+          </div>
+          <div class="space-y-2 pt-1 border-t border-neutral-200">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label for="pg-schema" class="text-xs font-bold text-neutral-700">Schema Markup (JSON-LD)</label>
+              <div class="flex items-center gap-2">
+                <span id="pg-schema-status" class="text-[11px] font-bold text-neutral-500">Optional</span>
+                <button type="button" id="pg-schema-sample" class="px-2.5 py-1 rounded-lg border border-neutral-300 text-[11px] font-bold text-neutral-700 hover:bg-neutral-100">Insert Sample</button>
+                <button type="button" id="pg-schema-format" class="px-2.5 py-1 rounded-lg border border-neutral-300 text-[11px] font-bold text-neutral-700 hover:bg-neutral-100">Format JSON</button>
+              </div>
+            </div>
+            <textarea id="pg-schema" rows="6" spellcheck="false" placeholder='{"@context":"https://schema.org","@type":"WebPage","name":"${esc(meta.label)}"}' class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono leading-relaxed bg-neutral-50 focus:bg-white focus:border-black focus:outline-none">${esc(curSchema)}</textarea>
           </div>
         </div>
 
@@ -2278,6 +2306,65 @@
     document.getElementById('pg-back-btn')?.addEventListener('click', () => navigate('pages'));
     document.getElementById('pg-seo-title')?.addEventListener('input', (e) => { curSeoTitle = e.target.value; });
     document.getElementById('pg-seo-desc')?.addEventListener('input', (e) => { curSeoDesc = e.target.value; });
+    document.getElementById('pg-robots')?.addEventListener('change', (e) => { curRobots = e.target.value; });
+    document.getElementById('pg-canonical')?.addEventListener('input', (e) => { curCanonical = e.target.value; });
+    const updateSchemaStatus = () => {
+      const st = document.getElementById('pg-schema-status');
+      if (!st) return;
+      const val = curSchema.trim();
+      if (!val) {
+        st.textContent = 'Optional';
+        st.className = 'text-[11px] font-bold text-neutral-500';
+        return;
+      }
+      try {
+        JSON.parse(val);
+        st.textContent = 'Valid JSON';
+        st.className = 'text-[11px] font-extrabold text-emerald-700';
+      } catch {
+        st.textContent = 'Invalid JSON';
+        st.className = 'text-[11px] font-extrabold text-red-600';
+      }
+    };
+    updateSchemaStatus();
+    document.getElementById('pg-schema')?.addEventListener('input', (e) => {
+      curSchema = e.target.value;
+      updateSchemaStatus();
+    });
+    document.getElementById('pg-schema-sample')?.addEventListener('click', () => {
+      const isService = ['services', 'shopify', 'wordpress', 'ai-website', 'ai-seo', 'consulting', 'course', 'corporate'].includes(pageKey);
+      const sample = isService
+        ? {
+            '@context': 'https://schema.org',
+            '@type': 'Service',
+            name: meta.label,
+            provider: { '@type': 'Organization', name: 'ThinkWithM', url: 'https://www.thinkwithm.com' },
+            url: `https://www.thinkwithm.com${meta.url}`,
+            description: curSeoDesc || meta.label,
+          }
+        : {
+            '@context': 'https://schema.org',
+            '@type': 'WebPage',
+            name: curSeoTitle || meta.label,
+            url: `https://www.thinkwithm.com${meta.url}`,
+            description: curSeoDesc || '',
+          };
+      curSchema = JSON.stringify(sample, null, 2);
+      const ta = document.getElementById('pg-schema');
+      if (ta) ta.value = curSchema;
+      updateSchemaStatus();
+    });
+    document.getElementById('pg-schema-format')?.addEventListener('click', () => {
+      if (!curSchema.trim()) return;
+      try {
+        curSchema = JSON.stringify(JSON.parse(curSchema), null, 2);
+        const ta = document.getElementById('pg-schema');
+        if (ta) ta.value = curSchema;
+        updateSchemaStatus();
+      } catch {
+        toast('Fix JSON syntax errors before formatting.', 'error');
+      }
+    });
     document.getElementById('pg-search')?.addEventListener('input', (e) => { searchQuery = e.target.value; renderList(); });
     main.querySelectorAll('[data-pg-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2318,9 +2405,22 @@
             };
           });
 
+        const trimmedSchema = curSchema.trim();
+        if (trimmedSchema) {
+          try {
+            JSON.parse(trimmedSchema);
+          } catch {
+            toast('Schema JSON is invalid. Please fix it before saving.', 'error');
+            btn.disabled = false;
+            return;
+          }
+        }
         const payload = {
           seo_title: curSeoTitle.trim() !== defaultSeoTitle.trim() ? curSeoTitle.trim() : null,
           seo_description: curSeoDesc.trim() !== defaultSeoDesc.trim() ? curSeoDesc.trim() : null,
+          robots: curRobots,
+          canonical_url: curCanonical.trim() || null,
+          schema_json: trimmedSchema || null,
           blocks,
         };
         await api(`/api/admin/pages/${encodeURIComponent(pageKey)}`, {
@@ -2353,6 +2453,221 @@
         toast(err.message || 'Reset failed.', 'error');
       }
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // 3C. 301 / 302 URL REDIRECTS MANAGER
+  // --------------------------------------------------------------------------
+  async function renderRedirects() {
+    setTopbar('Redirects (301 / 302)');
+    const main = document.getElementById('cms-main');
+    main.innerHTML = `<div class="py-12 text-center text-sm text-neutral-500">Loading redirects…</div>`;
+
+    let rows = [];
+    let migrationMissing = false;
+    try {
+      const res = await api('/api/admin/redirects');
+      rows = res.redirects || [];
+    } catch {
+      migrationMissing = true;
+    }
+
+    let editingId = null;
+
+    const renderView = (search = '') => {
+      const q = search.trim().toLowerCase();
+      const filtered = rows.filter((r) =>
+        !q ||
+        String(r.from_path || '').toLowerCase().includes(q) ||
+        String(r.to_url || '').toLowerCase().includes(q) ||
+        String(r.note || '').toLowerCase().includes(q)
+      );
+
+      main.innerHTML = `
+        <div class="space-y-6">
+          ${migrationMissing ? `
+            <div class="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-900 space-y-1">
+              <div class="text-sm font-extrabold">One-time Supabase setup required</div>
+              <p class="text-xs">Run <code>supabase/migration_seo_redirects.sql</code> in your Supabase SQL Editor, then refresh this tab.</p>
+            </div>
+          ` : ''}
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div class="lg:col-span-4 bg-white rounded-2xl border-2 border-[#000000] p-6 space-y-4">
+              <h3 id="redir-form-title" class="font-display font-extrabold text-base text-[#000000]">${editingId ? 'Edit Redirect' : 'Add 301 / 302 Redirect'}</h3>
+              <form id="redir-form" class="space-y-3">
+                <div>
+                  <label for="redir-from" class="block text-xs font-bold text-neutral-700 mb-1">From URL (Old Path) *</label>
+                  <input id="redir-from" type="text" required placeholder="/old-page" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none" />
+                </div>
+                <div>
+                  <label for="redir-to" class="block text-xs font-bold text-neutral-700 mb-1">To URL (New Destination) *</label>
+                  <input id="redir-to" type="text" required placeholder="/new-page or https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label for="redir-code" class="block text-xs font-bold text-neutral-700 mb-1">Redirect Type</label>
+                    <select id="redir-code" class="w-full px-3 py-2.5 rounded-xl border border-neutral-300 text-sm bg-white focus:border-black focus:outline-none">
+                      <option value="301">301 (Permanent)</option>
+                      <option value="302">302 (Temporary)</option>
+                    </select>
+                  </div>
+                  <div class="flex items-end pb-2">
+                    <label class="inline-flex items-center gap-2 text-xs font-bold text-neutral-700 cursor-pointer">
+                      <input id="redir-active" type="checkbox" checked class="w-4 h-4 rounded border-neutral-300 accent-black" />
+                      <span>Active</span>
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label for="redir-note" class="block text-xs font-bold text-neutral-700 mb-1">Note (optional)</label>
+                  <input id="redir-note" type="text" placeholder="e.g., Old SEO URL moved" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none" />
+                </div>
+                <div class="flex items-center gap-2 pt-1">
+                  <button type="submit" id="redir-submit" class="flex-1 py-2.5 px-4 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 transition">
+                    ${editingId ? 'Update Redirect' : 'Save Redirect'}
+                  </button>
+                  ${editingId ? `<button type="button" id="redir-cancel" class="py-2.5 px-3 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-100">Cancel</button>` : ''}
+                </div>
+              </form>
+              <p class="text-[11px] text-neutral-500 leading-relaxed">
+                Non-existent old paths return a real HTTP <strong>301/302</strong> from Vercel. Existing live pages also redirect seamlessly on load.
+              </p>
+            </div>
+
+            <div class="lg:col-span-8 bg-white rounded-2xl border border-neutral-200 overflow-hidden">
+              <div class="p-4 border-b border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="text-sm font-extrabold text-[#000000]">Active &amp; Saved Redirects (${rows.length})</div>
+                <input id="redir-search" type="search" value="${esc(search)}" placeholder="Search from/to URL…" class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs w-full sm:w-60 focus:border-black focus:outline-none" />
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead class="bg-[#F7F7F7] border-b border-neutral-200 text-[11px] font-extrabold uppercase tracking-wider text-neutral-500">
+                    <tr>
+                      <th class="px-4 py-3">From URL</th>
+                      <th class="px-4 py-3">To URL</th>
+                      <th class="px-4 py-3">Type</th>
+                      <th class="px-4 py-3">Status</th>
+                      <th class="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-neutral-100 text-xs">
+                    ${filtered.length
+                      ? filtered.map((r) => `
+                        <tr class="hover:bg-neutral-50">
+                          <td class="px-4 py-3 font-mono font-bold text-[#000000]">${esc(r.from_path)}</td>
+                          <td class="px-4 py-3 font-mono text-neutral-700 break-all">${esc(r.to_url)}${r.note ? `<div class="font-sans text-[10px] text-neutral-400 mt-0.5">${esc(r.note)}</div>` : ''}</td>
+                          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-neutral-900 text-[#FFCC00] text-[10px] font-extrabold">${esc(r.status_code)}</span></td>
+                          <td class="px-4 py-3">
+                            <button type="button" data-redir-toggle="${r.id}" class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${r.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-600'}">
+                              ${r.is_active ? 'Active' : 'Paused'}
+                            </button>
+                          </td>
+                          <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                            <a href="${esc(r.from_path)}" target="_blank" rel="noopener" class="inline-flex p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:bg-neutral-100" title="Test redirect"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>
+                            <button type="button" data-redir-edit="${r.id}" class="inline-flex p-1.5 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100" title="Edit"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                            <button type="button" data-redir-del="${r.id}" class="inline-flex p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                          </td>
+                        </tr>
+                      `).join('')
+                      : `<tr><td colspan="5" class="px-6 py-10 text-center text-sm text-neutral-500">No redirects configured yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      refreshIcons(main);
+
+      if (editingId) {
+        const cur = rows.find((x) => x.id === editingId);
+        if (cur) {
+          document.getElementById('redir-from').value = cur.from_path || '';
+          document.getElementById('redir-to').value = cur.to_url || '';
+          document.getElementById('redir-code').value = String(cur.status_code || 301);
+          document.getElementById('redir-active').checked = Boolean(cur.is_active);
+          document.getElementById('redir-note').value = cur.note || '';
+        }
+      }
+
+      document.getElementById('redir-search')?.addEventListener('input', (e) => renderView(e.target.value));
+      document.getElementById('redir-cancel')?.addEventListener('click', () => {
+        editingId = null;
+        renderView(document.getElementById('redir-search')?.value || '');
+      });
+
+      document.getElementById('redir-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          from_path: document.getElementById('redir-from').value.trim(),
+          to_url: document.getElementById('redir-to').value.trim(),
+          status_code: Number(document.getElementById('redir-code').value) === 302 ? 302 : 301,
+          is_active: document.getElementById('redir-active').checked,
+          note: document.getElementById('redir-note').value.trim(),
+        };
+        try {
+          if (editingId) {
+            await api(`/api/admin/redirects/${editingId}`, { method: 'PATCH', body: payload });
+            toast('Redirect updated!');
+          } else {
+            await api('/api/admin/redirects', { method: 'POST', body: payload });
+            toast('Redirect added!');
+          }
+          try { sessionStorage.removeItem('twm_redirects_cache'); } catch {}
+          editingId = null;
+          renderRedirects();
+        } catch (err) {
+          toast(err.message || 'Could not save redirect.', 'error');
+        }
+      });
+
+      main.querySelectorAll('[data-redir-toggle]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const rid = Number(btn.getAttribute('data-redir-toggle'));
+          const cur = rows.find((x) => x.id === rid);
+          if (!cur) return;
+          try {
+            await api(`/api/admin/redirects/${rid}`, { method: 'PATCH', body: { is_active: !cur.is_active } });
+            try { sessionStorage.removeItem('twm_redirects_cache'); } catch {}
+            toast(cur.is_active ? 'Redirect paused.' : 'Redirect activated.');
+            renderRedirects();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+      });
+
+      main.querySelectorAll('[data-redir-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          editingId = Number(btn.getAttribute('data-redir-edit'));
+          renderView(document.getElementById('redir-search')?.value || '');
+        });
+      });
+
+      main.querySelectorAll('[data-redir-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const rid = Number(btn.getAttribute('data-redir-del'));
+          const ok = await confirmDialog({
+            title: 'Delete redirect?',
+            message: 'This URL redirect rule will be removed permanently.',
+            confirmText: 'Delete',
+            danger: true,
+          });
+          if (!ok) return;
+          try {
+            await api(`/api/admin/redirects/${rid}`, { method: 'DELETE' });
+            try { sessionStorage.removeItem('twm_redirects_cache'); } catch {}
+            toast('Redirect deleted.');
+            renderRedirects();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+      });
+    };
+
+    renderView('');
   }
 
   // --------------------------------------------------------------------------

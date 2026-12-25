@@ -277,6 +277,9 @@ CREATE TABLE IF NOT EXISTS public.page_content (
   page_key TEXT PRIMARY KEY,
   seo_title TEXT,
   seo_description TEXT,
+  robots TEXT DEFAULT 'index, follow',
+  canonical_url TEXT,
+  schema_json TEXT,
   blocks JSONB NOT NULL DEFAULT '[]'::jsonb,
   updated_by TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -285,3 +288,20 @@ CREATE TABLE IF NOT EXISTS public.page_content (
 CREATE INDEX IF NOT EXISTS idx_page_content_updated_at ON public.page_content(updated_at DESC);
 
 ALTER TABLE public.page_content ENABLE ROW LEVEL SECURITY;
+
+-- Dynamic 301 / 302 URL Redirects
+CREATE TABLE IF NOT EXISTS public.redirects (
+  id BIGSERIAL PRIMARY KEY,
+  from_path TEXT NOT NULL UNIQUE,
+  to_url TEXT NOT NULL,
+  status_code INTEGER NOT NULL DEFAULT 301 CHECK (status_code IN (301, 302)),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  note TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_redirects_active_path ON public.redirects(is_active, from_path);
+
+ALTER TABLE public.redirects ENABLE ROW LEVEL SECURITY;

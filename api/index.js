@@ -382,17 +382,46 @@ export default async function handler(req, res) {
       }
       const { data: row, error } = await supabase
         .from('page_content')
-        .select('page_key, seo_title, seo_description, blocks, updated_at')
+        .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_at')
         .eq('page_key', pageKey)
         .maybeSingle();
       if (error) {
-        // Gracefully return empty override if migration hasn't run yet
-        return sendJson(res, { page: null }, 200, {
-          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30',
+        // Gracefully fall back if newer SEO columns aren't migrated yet
+        const { data: fallbackRow, error: fbErr } = await supabase
+          .from('page_content')
+          .select('page_key, seo_title, seo_description, blocks, updated_at')
+          .eq('page_key', pageKey)
+          .maybeSingle();
+        if (fbErr) {
+          return sendJson(res, { page: null }, 200, {
+            'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30',
+          });
+        }
+        return sendJson(res, { page: fallbackRow || null }, 200, {
+          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
         });
       }
       return sendJson(res, { page: row || null }, 200, {
         'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // PUBLIC ACTIVE REDIRECTS (Client-side fallback for existing HTML pages)
+    // ------------------------------------------------------------------
+    if (path === '/api/redirects/public' && method === 'GET') {
+      const { data: rows, error } = await supabase
+        .from('redirects')
+        .select('from_path, to_url, status_code')
+        .eq('is_active', true)
+        .limit(500);
+      if (error) {
+        return sendJson(res, { redirects: [] }, 200, {
+          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+        });
+      }
+      return sendJson(res, { redirects: rows || [] }, 200, {
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       });
     }
 
@@ -1183,13 +1212,16 @@ export default async function handler(req, res) {
     if (path === '/api/admin/pages' && method === 'GET') {
       const { data: rows, error } = await supabase
         .from('page_content')
-        .select('page_key, seo_title, seo_description, blocks, updated_by, updated_at')
+        .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
         .order('updated_at', { ascending: false });
       if (error) throw error;
       const summary = (rows || []).map((r) => ({
         page_key: r.page_key,
         seo_title: r.seo_title,
         seo_description: r.seo_description,
+        robots: r.robots || 'index, follow',
+        canonical_url: r.canonical_url || '',
+        has_schema: Boolean(r.schema_json && String(r.schema_json).trim()),
         block_count: Array.isArray(r.blocks) ? r.blocks.length : 0,
         updated_by: r.updated_by || '',
         updated_at: r.updated_at,
@@ -1207,7 +1239,7 @@ export default async function handler(req, res) {
       if (method === 'GET') {
         const { data: row, error } = await supabase
           .from('page_content')
-          .select('page_key, seo_title, seo_description, blocks, updated_by, updated_at')
+          .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
           .eq('page_key', pageKey)
           .maybeSingle();
         if (error) throw error;
@@ -1218,6 +1250,20 @@ export default async function handler(req, res) {
         const body = await readJsonBody(req);
         const seo_title = body.seo_title != null ? String(body.seo_title).trim().slice(0, 200) : null;
         const seo_description = body.seo_description != null ? String(body.seo_description).trim().slice(0, 400) : null;
+        const rawRobots = String(body.robots || 'index, follow').trim();
+        const robots = ALLOWED_ROBOTS.has(rawRobots) ? rawRobots : 'index, follow';
+        const rawCanonical = body.canonical_url != null ? String(body.canonical_url).trim() : '';
+        const canonical_url = rawCanonical ? sanitizePageHref(rawCanonical) : null;
+        let schema_json = null;
+        if (body.schema_json != null && String(body.schema_json).trim()) {
+          const rawSchema = String(body.schema_json).trim().slice(0, 30000);
+          try {
+            JSON.parse(rawSchema);
+            schema_json = rawSchema;
+          } catch {
+            return sendJson(res, { error: 'Schema JSON is invalid. Please fix syntax errors before saving.' }, 400);
+          }
+        }
         const rawBlocks = Array.isArray(body.blocks) ? body.blocks : [];
         const blocks = rawBlocks
           .slice(0, 500)
@@ -1253,6 +1299,9 @@ export default async function handler(req, res) {
           page_key: pageKey,
           seo_title: seo_title || null,
           seo_description: seo_description || null,
+          robots,
+          canonical_url,
+          schema_json,
           blocks,
           updated_by: user.username || 'admin',
           updated_at: now,
@@ -1260,7 +1309,7 @@ export default async function handler(req, res) {
         const { data: saved, error } = await supabase
           .from('page_content')
           .upsert(payload, { onConflict: 'page_key' })
-          .select('page_key, seo_title, seo_description, blocks, updated_by, updated_at')
+          .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
           .single();
         if (error) throw error;
         return sendJson(res, { ok: true, page: saved });
@@ -1268,6 +1317,113 @@ export default async function handler(req, res) {
 
       if (method === 'DELETE') {
         const { error } = await supabase.from('page_content').delete().eq('page_key', pageKey);
+        if (error) throw error;
+        return sendJson(res, { ok: true });
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // ADMIN 301 / 302 REDIRECTS ROUTES
+    // ------------------------------------------------------------------
+    const normalizeFromPath = (raw) => {
+      let p = String(raw || '').trim();
+      if (!p) return '';
+      try {
+        if (/^https?:\/\//i.test(p)) p = new URL(p).pathname;
+      } catch {}
+      p = p.split('?')[0].split('#')[0];
+      if (!p.startsWith('/')) p = `/${p}`;
+      p = p.replace(/\/+/g, '/');
+      if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+      return p.toLowerCase().slice(0, 300);
+    };
+
+    if (path === '/api/admin/redirects' && method === 'GET') {
+      const { data: rows, error } = await supabase
+        .from('redirects')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      return sendJson(res, { redirects: rows || [] });
+    }
+
+    if (path === '/api/admin/redirects' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const from_path = normalizeFromPath(body.from_path);
+      const to_url = sanitizePageHref(body.to_url);
+      const status_code = Number(body.status_code) === 302 ? 302 : 301;
+      const is_active = body.is_active !== false;
+      const note = String(body.note || '').trim().slice(0, 300);
+
+      if (!from_path || from_path === '/') {
+        return sendJson(res, { error: 'Please enter a valid old URL path (e.g. /old-page).' }, 400);
+      }
+      if (!to_url || to_url === '#') {
+        return sendJson(res, { error: 'Please enter a valid destination URL (e.g. /new-page or https://...).' }, 400);
+      }
+      if (normalizeFromPath(to_url) === from_path && !/^https?:\/\//i.test(to_url)) {
+        return sendJson(res, { error: 'From URL and To URL cannot be the same.' }, 400);
+      }
+      const now = utcNowIso();
+      const { data: saved, error } = await supabase
+        .from('redirects')
+        .insert({
+          from_path,
+          to_url,
+          status_code,
+          is_active,
+          note,
+          updated_by: user.username || 'admin',
+          created_at: now,
+          updated_at: now,
+        })
+        .select('*')
+        .single();
+      if (error) {
+        if (error.code === '23505') {
+          return sendJson(res, { error: `A redirect from "${from_path}" already exists.` }, 409);
+        }
+        throw error;
+      }
+      return sendJson(res, { ok: true, redirect: saved }, 201);
+    }
+
+    const redirMatch = path.match(/^\/api\/admin\/redirects\/(\d+)$/);
+    if (redirMatch) {
+      const rid = Number(redirMatch[1]);
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const updates = { updated_at: utcNowIso(), updated_by: user.username || 'admin' };
+        if (body.from_path !== undefined) {
+          const fp = normalizeFromPath(body.from_path);
+          if (!fp || fp === '/') return sendJson(res, { error: 'Please enter a valid old URL path.' }, 400);
+          updates.from_path = fp;
+        }
+        if (body.to_url !== undefined) {
+          const tu = sanitizePageHref(body.to_url);
+          if (!tu || tu === '#') return sendJson(res, { error: 'Please enter a valid destination URL.' }, 400);
+          updates.to_url = tu;
+        }
+        if (body.status_code !== undefined) updates.status_code = Number(body.status_code) === 302 ? 302 : 301;
+        if (body.is_active !== undefined) updates.is_active = Boolean(body.is_active);
+        if (body.note !== undefined) updates.note = String(body.note || '').trim().slice(0, 300);
+
+        const { data: saved, error } = await supabase
+          .from('redirects')
+          .update(updates)
+          .eq('id', rid)
+          .select('*')
+          .single();
+        if (error) {
+          if (error.code === '23505') {
+            return sendJson(res, { error: 'A redirect with that From URL already exists.' }, 409);
+          }
+          return sendJson(res, { error: 'Redirect not found.' }, 404);
+        }
+        return sendJson(res, { ok: true, redirect: saved });
+      }
+      if (method === 'DELETE') {
+        const { error } = await supabase.from('redirects').delete().eq('id', rid);
         if (error) throw error;
         return sendJson(res, { ok: true });
       }

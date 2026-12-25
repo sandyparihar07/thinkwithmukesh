@@ -1258,6 +1258,42 @@
       }
       meta.setAttribute('content', String(page.seo_description));
     }
+    if (page.robots) {
+      let rMeta = document.querySelector('meta[name="robots"]');
+      if (!rMeta) {
+        rMeta = document.createElement('meta');
+        rMeta.setAttribute('name', 'robots');
+        document.head.appendChild(rMeta);
+      }
+      rMeta.setAttribute('content', String(page.robots));
+    }
+    if (page.canonical_url) {
+      const safeCanon = /^(javascript|vbscript|data):/i.test(String(page.canonical_url).trim())
+        ? ''
+        : String(page.canonical_url).trim();
+      if (safeCanon) {
+        let link = document.querySelector('link[rel="canonical"]');
+        if (!link) {
+          link = document.createElement('link');
+          link.setAttribute('rel', 'canonical');
+          document.head.appendChild(link);
+        }
+        link.setAttribute('href', safeCanon);
+      }
+    }
+    if (page.schema_json && String(page.schema_json).trim()) {
+      try {
+        const parsed = JSON.parse(String(page.schema_json));
+        let sc = document.getElementById('twm-page-schema');
+        if (!sc) {
+          sc = document.createElement('script');
+          sc.type = 'application/ld+json';
+          sc.id = 'twm-page-schema';
+          document.head.appendChild(sc);
+        }
+        sc.textContent = JSON.stringify(parsed);
+      } catch {}
+    }
     const blocks = Array.isArray(page.blocks) ? page.blocks : [];
     for (const b of blocks) {
       if (!b || !b.selector) continue;
@@ -1318,6 +1354,54 @@
       .catch(() => {});
   }
 
+  function checkClientRedirect() {
+    if (window.location.search.includes('no_redirect=1')) return;
+    const norm = (raw) => {
+      let p = String(raw || '/').split('?')[0].split('#')[0].trim();
+      if (!p.startsWith('/')) p = `/${p}`;
+      p = p.replace(/\/+/g, '/');
+      if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+      return p.toLowerCase();
+    };
+    const here = norm(window.location.pathname);
+    if (!here || here === '/' || here.startsWith('/insights/twm-admin')) return;
+
+    const applyRules = (rules) => {
+      if (!Array.isArray(rules)) return false;
+      const match = rules.find((r) => norm(r.from_path) === here && r.to_url);
+      if (match) {
+        const target = String(match.to_url).trim();
+        if (target && !/^(javascript|vbscript|data):/i.test(target) && norm(target) !== here) {
+          window.location.replace(target);
+          return true;
+        }
+      }
+      return false;
+    };
+
+    try {
+      const raw = sessionStorage.getItem('twm_redirects_cache');
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && Date.now() - cached.ts < 60000) {
+          applyRules(cached.redirects);
+          return;
+        }
+      }
+    } catch {}
+
+    fetch('/api/redirects/public')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const redirects = data && Array.isArray(data.redirects) ? data.redirects : [];
+        try {
+          sessionStorage.setItem('twm_redirects_cache', JSON.stringify({ ts: Date.now(), redirects }));
+        } catch {}
+        applyRules(redirects);
+      })
+      .catch(() => {});
+  }
+
   // Expose helper API
   window.THINKWITHM = {
     escapeHtml,
@@ -1328,6 +1412,7 @@
   };
 
   document.addEventListener('DOMContentLoaded', () => {
+    checkClientRedirect();
     const activePage = document.body.getAttribute('data-page') || 'home';
     document.body.classList.toggle('reduced-motion', reducedMotion);
     renderHeader(activePage);

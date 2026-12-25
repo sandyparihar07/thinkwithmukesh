@@ -12,6 +12,9 @@
     },
     "api/cron/publish.js": {
       "maxDuration": 15
+    },
+    "api/redirect.js": {
+      "maxDuration": 10
     }
   },
   "redirects": [
@@ -27,7 +30,8 @@
     { "source": "/insights/", "destination": "/insights.html" },
     { "source": "/insights/twm-admin", "destination": "/insights/twm-admin/index.html" },
     { "source": "/insights/twm-admin/", "destination": "/insights/twm-admin/index.html" },
-    { "source": "/insights/:slug", "destination": "/api/blog-page.js?slug=:slug" }
+    { "source": "/insights/:slug", "destination": "/api/blog-page.js?slug=:slug" },
+    { "source": "/((?!api/|assets/|css/|js/|insights/twm-admin).*)", "destination": "/api/redirect.js?path=/$1" }
   ],
   "crons": [
     {
