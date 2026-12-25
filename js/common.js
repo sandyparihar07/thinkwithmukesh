@@ -313,7 +313,7 @@
                         <i data-lucide="shopping-bag" class="w-4 h-4"></i>
                       </span>
                       <div>
-                        <div class="text-sm font-extrabold text-[#000000]">Shopify Website Development</div>
+                        <div class="text-sm font-extrabold text-[#000000]">Shopify Web Development</div>
                         <div class="text-xs text-neutral-600">High-converting online stores built to scale</div>
                       </div>
                     </a>
@@ -322,7 +322,7 @@
                         <i data-lucide="globe" class="w-4 h-4"></i>
                       </span>
                       <div>
-                        <div class="text-sm font-extrabold text-[#000000]">WordPress Website Development</div>
+                        <div class="text-sm font-extrabold text-[#000000]">WordPress Web Development</div>
                         <div class="text-xs text-neutral-600">Fast, secure &amp; SEO-ready business websites</div>
                       </div>
                     </a>
@@ -331,7 +331,7 @@
                         <i data-lucide="bot" class="w-4 h-4"></i>
                       </span>
                       <div>
-                        <div class="text-sm font-extrabold text-[#000000]">AI Website Development</div>
+                        <div class="text-sm font-extrabold text-[#000000]">AI Web Development</div>
                         <div class="text-xs text-neutral-600">Smart, automated web experiences &amp; assistants</div>
                       </div>
                     </a>
@@ -458,21 +458,21 @@
               <a href="${PATH_PREFIX}shopify-website-development.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'shopify' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
                 <span class="p-2 rounded-lg bg-[#000000] text-[#FFCC00] shrink-0"><i data-lucide="shopping-bag" class="w-4 h-4"></i></span>
                 <div>
-                  <div class="text-xs font-extrabold text-[#000000]">Shopify Website Development</div>
+                  <div class="text-xs font-extrabold text-[#000000]">Shopify Web Development</div>
                   <div class="text-[11px] text-neutral-600 leading-snug">High-converting online stores built to scale</div>
                 </div>
               </a>
               <a href="${PATH_PREFIX}wordpress-website-development.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'wordpress' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
                 <span class="p-2 rounded-lg bg-[#F7F7F7] text-[#000000] border border-neutral-300 shrink-0"><i data-lucide="globe" class="w-4 h-4"></i></span>
                 <div>
-                  <div class="text-xs font-extrabold text-[#000000]">WordPress Website Development</div>
+                  <div class="text-xs font-extrabold text-[#000000]">WordPress Web Development</div>
                   <div class="text-[11px] text-neutral-600 leading-snug">Fast, secure &amp; SEO-ready business websites</div>
                 </div>
               </a>
               <a href="${PATH_PREFIX}ai-website-development.html" class="flex items-start gap-3 p-2.5 rounded-xl transition ${activePage === 'ai-website' ? 'bg-[#FFCC00]/25' : 'hover:bg-[#F7F7F7]'}">
                 <span class="p-2 rounded-lg bg-[#FFCC00] text-[#000000] shrink-0"><i data-lucide="bot" class="w-4 h-4"></i></span>
                 <div>
-                  <div class="text-xs font-extrabold text-[#000000]">AI Website Development</div>
+                  <div class="text-xs font-extrabold text-[#000000]">AI Web Development</div>
                   <div class="text-[11px] text-neutral-600 leading-snug">Smart, automated web experiences &amp; assistants</div>
                 </div>
               </a>
