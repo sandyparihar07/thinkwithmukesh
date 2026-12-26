@@ -326,6 +326,7 @@
       else if (view === 'pages') await renderPages();
       else if (view === 'page-editor') await renderPageEditor(opts.pageKey);
       else if (view === 'redirects') await renderRedirects();
+      else if (view === 'seo-files') await renderSeoFiles();
       else if (view === 'categories') await renderCategories();
       else if (view === 'tags') await renderTags();
       else if (view === 'media') await renderMediaLibrary();
@@ -3010,6 +3011,159 @@
     };
 
     renderView('');
+  }
+
+  // --------------------------------------------------------------------------
+  // 3D. SITEMAP.XML & ROBOTS.TXT MANAGER
+  // --------------------------------------------------------------------------
+  async function renderSeoFiles() {
+    setTopbar(
+      'Sitemap & Robots',
+      `<div class="flex items-center gap-2">
+        <a href="/sitemap.xml" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1.5">
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>Live sitemap.xml</span>
+        </a>
+        <a href="/robots.txt" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1.5">
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>Live robots.txt</span>
+        </a>
+        <button type="button" id="sf-save-btn" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 transition inline-flex items-center gap-1.5">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i><span>Save &amp; Publish</span>
+        </button>
+      </div>`
+    );
+
+    const main = document.getElementById('cms-main');
+    main.innerHTML = `<div class="py-12 text-center text-sm text-neutral-500">Loading sitemap &amp; robots settings…</div>`;
+
+    let data;
+    try {
+      data = await api('/api/admin/seo-files');
+    } catch (err) {
+      main.innerHTML = `<div class="rounded-2xl border-2 border-red-300 bg-red-50 p-6 text-sm font-bold text-red-700">${esc(err.message)}</div>`;
+      return;
+    }
+
+    const sf = data.seo_files;
+    const st = data.stats || { static_pages: 15, published_posts: 0, noindex_excluded: 0 };
+
+    main.innerHTML = `
+      <div class="space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl border border-neutral-200 p-4">
+            <div class="text-[11px] font-bold uppercase text-neutral-500">Public Pages</div>
+            <div class="text-2xl font-extrabold text-[#000000] mt-1">${st.static_pages}</div>
+            <div class="text-[11px] text-neutral-500 mt-0.5">Auto-included in sitemap.xml</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-neutral-200 p-4">
+            <div class="text-[11px] font-bold uppercase text-neutral-500">Published Blog Posts</div>
+            <div class="text-2xl font-extrabold text-emerald-700 mt-1">${st.published_posts}</div>
+            <div class="text-[11px] text-neutral-500 mt-0.5">Auto-synced from Insights CMS</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-neutral-200 p-4">
+            <div class="text-[11px] font-bold uppercase text-neutral-500">Noindex Excluded</div>
+            <div class="text-2xl font-extrabold text-amber-700 mt-1">${st.noindex_excluded}</div>
+            <div class="text-[11px] text-neutral-500 mt-0.5">Hidden via Pages SEO settings</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <!-- robots.txt editor -->
+          <div class="bg-white rounded-2xl border-2 border-[#000000] p-6 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-display font-extrabold text-base text-[#000000]">robots.txt</h3>
+                <p class="text-xs text-neutral-500">Controls search engine crawlers at <code>/robots.txt</code>.</p>
+              </div>
+              <button type="button" id="sf-reset-robots" class="px-3 py-1.5 rounded-xl border border-neutral-300 text-[11px] font-bold text-neutral-700 hover:bg-neutral-100">Reset Default</button>
+            </div>
+            <textarea id="sf-robots-txt" rows="12" spellcheck="false" class="w-full px-3.5 py-3 rounded-xl border border-neutral-300 text-xs font-mono leading-relaxed bg-neutral-50 focus:bg-white focus:border-black focus:outline-none">${esc(sf.robots_txt)}</textarea>
+          </div>
+
+          <!-- sitemap.xml editor -->
+          <div class="bg-white rounded-2xl border-2 border-[#000000] p-6 space-y-4">
+            <div>
+              <h3 class="font-display font-extrabold text-base text-[#000000]">sitemap.xml</h3>
+              <p class="text-xs text-neutral-500">Served dynamically at <code>/sitemap.xml</code> (updates automatically on new posts or noindex changes).</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="sf-sitemap-mode" class="block text-xs font-bold text-neutral-700 mb-1">Sitemap Mode</label>
+                <select id="sf-sitemap-mode" class="w-full px-3 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:border-black focus:outline-none">
+                  <option value="auto" ${sf.sitemap_mode === 'auto' ? 'selected' : ''}>Auto-Dynamic (Recommended)</option>
+                  <option value="custom" ${sf.sitemap_mode === 'custom' ? 'selected' : ''}>Custom XML Override</option>
+                </select>
+              </div>
+              <div>
+                <label for="sf-base-url" class="block text-xs font-bold text-neutral-700 mb-1">Canonical Site Base URL</label>
+                <input id="sf-base-url" type="url" value="${esc(sf.sitemap_base_url)}" class="w-full px-3 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono focus:border-black focus:outline-none" />
+              </div>
+            </div>
+
+            <div id="sf-auto-wrap" class="${sf.sitemap_mode === 'auto' ? '' : 'hidden'} space-y-2">
+              <label for="sf-extra-urls" class="block text-xs font-bold text-neutral-700">Extra URLs to Include (optional, one per line)</label>
+              <textarea id="sf-extra-urls" rows="7" spellcheck="false" placeholder="/special-landing-page&#10;https://www.thinkwithm.com/custom-offer" class="w-full px-3.5 py-3 rounded-xl border border-neutral-300 text-xs font-mono leading-relaxed bg-neutral-50 focus:bg-white focus:border-black focus:outline-none">${esc(sf.sitemap_extra_urls)}</textarea>
+            </div>
+
+            <div id="sf-custom-wrap" class="${sf.sitemap_mode === 'custom' ? '' : 'hidden'} space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="sf-custom-xml" class="block text-xs font-bold text-neutral-700">Custom Sitemap XML</label>
+                <button type="button" id="sf-load-live-xml" class="px-2.5 py-1 rounded-lg border border-neutral-300 text-[11px] font-bold text-neutral-700 hover:bg-neutral-100">Load Live XML</button>
+              </div>
+              <textarea id="sf-custom-xml" rows="10" spellcheck="false" placeholder='<?xml version="1.0" encoding="UTF-8"?>...' class="w-full px-3.5 py-3 rounded-xl border border-neutral-300 text-xs font-mono leading-relaxed bg-neutral-50 focus:bg-white focus:border-black focus:outline-none">${esc(sf.sitemap_custom_xml)}</textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    refreshIcons(main);
+
+    const modeEl = document.getElementById('sf-sitemap-mode');
+    modeEl?.addEventListener('change', () => {
+      const isCustom = modeEl.value === 'custom';
+      document.getElementById('sf-auto-wrap')?.classList.toggle('hidden', isCustom);
+      document.getElementById('sf-custom-wrap')?.classList.toggle('hidden', !isCustom);
+    });
+
+    document.getElementById('sf-reset-robots')?.addEventListener('click', () => {
+      const ta = document.getElementById('sf-robots-txt');
+      if (ta) ta.value = sf.default_robots_txt || '';
+      toast('Default robots.txt loaded. Click Save & Publish to apply.', 'info');
+    });
+
+    document.getElementById('sf-load-live-xml')?.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/sitemap.xml', { cache: 'no-store' });
+        const xml = await res.text();
+        const ta = document.getElementById('sf-custom-xml');
+        if (ta) ta.value = xml;
+        toast('Loaded current live sitemap.xml.');
+      } catch {
+        toast('Could not fetch live sitemap.xml.', 'error');
+      }
+    });
+
+    document.getElementById('sf-save-btn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('sf-save-btn');
+      btn.disabled = true;
+      try {
+        await api('/api/admin/seo-files', {
+          method: 'PUT',
+          body: {
+            robots_txt: document.getElementById('sf-robots-txt').value,
+            sitemap_mode: document.getElementById('sf-sitemap-mode').value,
+            sitemap_base_url: document.getElementById('sf-base-url').value,
+            sitemap_extra_urls: document.getElementById('sf-extra-urls').value,
+            sitemap_custom_xml: document.getElementById('sf-custom-xml').value,
+          },
+        });
+        toast('Saved & published sitemap.xml and robots.txt!');
+      } catch (err) {
+        toast(err.message || 'Could not save SEO files.', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
   }
 
   // --------------------------------------------------------------------------

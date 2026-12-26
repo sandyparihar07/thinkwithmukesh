@@ -1847,6 +1847,73 @@ export default async function handler(req, res) {
     }
 
     // ------------------------------------------------------------------
+    // ADMIN SITEMAP.XML & ROBOTS.TXT ROUTES (stored in public.settings)
+    // ------------------------------------------------------------------
+    const defaultRobotsTxt = [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /insights/twm-admin/',
+      'Disallow: /api/',
+      '',
+      'Sitemap: https://www.thinkwithm.com/sitemap.xml',
+    ].join('\n');
+
+    if (path === '/api/admin/seo-files' && method === 'GET') {
+      const settings = await getSettingsMap(supabase);
+      let publishedPostCount = 0;
+      let noindexPageCount = 0;
+      try {
+        const [{ count: pc }, { count: nc }] = await Promise.all([
+          supabase.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'published'),
+          supabase.from('page_content').select('page_key', { count: 'exact', head: true }).ilike('robots', '%noindex%'),
+        ]);
+        publishedPostCount = pc || 0;
+        noindexPageCount = nc || 0;
+      } catch {}
+      return sendJson(res, {
+        seo_files: {
+          robots_txt: settings.robots_txt || defaultRobotsTxt,
+          default_robots_txt: defaultRobotsTxt,
+          sitemap_mode: settings.sitemap_mode === 'custom' ? 'custom' : 'auto',
+          sitemap_base_url: settings.sitemap_base_url || settings.site_url || 'https://www.thinkwithm.com',
+          sitemap_extra_urls: settings.sitemap_extra_urls || '',
+          sitemap_custom_xml: settings.sitemap_custom_xml || '',
+        },
+        stats: {
+          static_pages: 15,
+          published_posts: publishedPostCount,
+          noindex_excluded: noindexPageCount,
+        },
+      });
+    }
+
+    if (path === '/api/admin/seo-files' && method === 'PUT') {
+      const body = await readJsonBody(req);
+      const robots_txt = String(body.robots_txt ?? '').trim().slice(0, 10000);
+      const sitemap_mode = body.sitemap_mode === 'custom' ? 'custom' : 'auto';
+      const sitemap_base_url = String(body.sitemap_base_url || 'https://www.thinkwithm.com').trim().replace(/\/+$/, '').slice(0, 300);
+      const sitemap_extra_urls = String(body.sitemap_extra_urls ?? '').trim().slice(0, 20000);
+      const sitemap_custom_xml = String(body.sitemap_custom_xml ?? '').trim().slice(0, 200000);
+
+      if (sitemap_mode === 'custom' && sitemap_custom_xml && !sitemap_custom_xml.includes('<urlset')) {
+        return sendJson(res, { error: 'Custom sitemap XML must contain a valid <urlset> root element.' }, 400);
+      }
+
+      const entries = [
+        ['robots_txt', robots_txt],
+        ['sitemap_mode', sitemap_mode],
+        ['sitemap_base_url', sitemap_base_url],
+        ['sitemap_extra_urls', sitemap_extra_urls],
+        ['sitemap_custom_xml', sitemap_custom_xml],
+      ];
+      for (const [key, value] of entries) {
+        const { error } = await supabase.from('settings').upsert({ key, value }, { onConflict: 'key' });
+        if (error) throw error;
+      }
+      return sendJson(res, { ok: true });
+    }
+
+    // ------------------------------------------------------------------
     // ADMIN EMAIL DATA (SEO AUDIT LEADS) ROUTES
     // ------------------------------------------------------------------
     if (path === '/api/admin/email-leads' && method === 'GET') {

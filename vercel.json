@@ -15,6 +15,12 @@
     },
     "api/redirect.js": {
       "maxDuration": 10
+    },
+    "api/sitemap.js": {
+      "maxDuration": 15
+    },
+    "api/robots.js": {
+      "maxDuration": 10
     }
   },
   "redirects": [
@@ -25,6 +31,8 @@
   ],
   "rewrites": [
     { "source": "/api/cron/publish", "destination": "/api/cron/publish.js" },
+    { "source": "/sitemap.xml", "destination": "/api/sitemap.js" },
+    { "source": "/robots.txt", "destination": "/api/robots.js" },
     { "source": "/api/:path*", "destination": "/api/index.js?__path=/api/:path*" },
     { "source": "/insights", "destination": "/insights.html" },
     { "source": "/insights/", "destination": "/insights.html" },
