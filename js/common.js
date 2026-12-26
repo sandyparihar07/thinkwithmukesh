@@ -369,17 +369,25 @@
             </a>
           </div>
 
-          <!-- Mobile Drawer Toggle -->
-          <button
-            type="button"
-            id="twm-mobile-toggle"
-            class="lg:hidden inline-flex items-center justify-center p-2.5 rounded-xl border border-neutral-300 text-[#000000] hover:border-[#000000] transition"
-            aria-label="Open navigation menu"
-            aria-expanded="false"
-            aria-controls="twm-mobile-drawer"
-          >
-            <i data-lucide="menu" class="w-5 h-5"></i>
-          </button>
+          <!-- Mobile CTA + Drawer Toggle -->
+          <div class="lg:hidden flex items-center gap-2 shrink-0">
+            <a
+              href="${PATH_PREFIX}contact.html?journey=consulting"
+              class="px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs sm:text-sm hover:brightness-95 transition shadow-sm whitespace-nowrap"
+            >
+              Book Consultation
+            </a>
+            <button
+              type="button"
+              id="twm-mobile-toggle"
+              class="inline-flex items-center justify-center p-2.5 rounded-xl border border-neutral-300 text-[#000000] hover:border-[#000000] transition shrink-0"
+              aria-label="Open navigation menu"
+              aria-expanded="false"
+              aria-controls="twm-mobile-drawer"
+            >
+              <i data-lucide="menu" class="w-5 h-5"></i>
+            </button>
+          </div>
         </div>
       </header>
 
