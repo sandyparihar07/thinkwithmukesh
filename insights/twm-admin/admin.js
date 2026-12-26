@@ -2457,24 +2457,27 @@
 
     const items = extracted.items.map((it) => {
       const s = savedBySelector[`${it.type}:${it.selector}`];
-      if (!s) return { ...it };
+      if (!s) return { ...it, hidden: false };
       if (it.type === 'link') {
         return {
           ...it,
+          hidden: Boolean(s.hidden),
           text: s.text !== undefined ? s.text : it.text,
           href: s.href !== undefined ? s.href : it.href,
         };
       }
-      return { ...it, value: s.value !== undefined ? s.value : it.value };
+      return { ...it, hidden: Boolean(s.hidden), value: s.value !== undefined ? s.value : it.value };
     });
 
     let activeTab = 'all';
     let searchQuery = '';
 
     const isItemModified = (it) =>
-      it.type === 'link'
-        ? (!it.cardLinkOnly && it.text.trim() !== it.originalText.trim()) || it.href.trim() !== it.originalHref.trim()
-        : it.value.trim() !== it.original.trim();
+      Boolean(it.hidden) || (
+        it.type === 'link'
+          ? (!it.cardLinkOnly && it.text.trim() !== it.originalText.trim()) || it.href.trim() !== it.originalHref.trim()
+          : it.value.trim() !== it.original.trim()
+      );
 
     const renderList = () => {
       const q = searchQuery.trim().toLowerCase();
@@ -2501,19 +2504,22 @@
         const mod = isItemModified(it);
         if (it.type === 'link') {
           return `
-            <div class="bg-white rounded-2xl border ${mod ? 'border-[#FFCC00] ring-1 ring-[#FFCC00]/40' : 'border-neutral-200'} p-4 space-y-3">
+            <div class="bg-white rounded-2xl border ${it.hidden ? 'border-red-300 bg-red-50/40 opacity-80' : mod ? 'border-[#FFCC00] ring-1 ring-[#FFCC00]/40' : 'border-neutral-200'} p-4 space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <span class="px-2 py-0.5 rounded-md bg-neutral-900 text-[#FFCC00] text-[10px] font-extrabold uppercase">${esc(it.label)}</span>
-                  ${mod ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Modified</span>' : ''}
+                  ${it.hidden ? '<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-extrabold">Hidden / Removed</span>' : mod ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Modified</span>' : ''}
                 </div>
-                ${mod ? `<button type="button" data-reset-item="${esc(it.id)}" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Reset</button>` : ''}
+                <div class="flex items-center gap-2.5">
+                  <button type="button" data-toggle-hide="${esc(it.id)}" class="text-[11px] font-bold ${it.hidden ? 'text-emerald-700' : 'text-red-600'} hover:underline">${it.hidden ? 'Restore' : 'Hide / Remove'}</button>
+                  ${mod ? `<button type="button" data-reset-item="${esc(it.id)}" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Reset</button>` : ''}
+                </div>
               </div>
               <div class="grid grid-cols-1 ${it.cardLinkOnly ? '' : 'md:grid-cols-2'} gap-3">
                 ${it.cardLinkOnly ? '' : `
                   <div>
                     <label class="block text-[11px] font-bold text-neutral-600 mb-1">Link Text</label>
-                    <input type="text" data-item-text="${esc(it.id)}" value="${esc(it.text)}" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none" />
+                    <input type="text" data-item-text="${esc(it.id)}" value="${esc(it.text)}" placeholder="Leave blank to remove from page" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none" />
                   </div>
                 `}
                 <div>
@@ -2526,17 +2532,20 @@
         }
         const isLong = it.original.length > 90 || it.tag === 'p';
         return `
-          <div class="bg-white rounded-2xl border ${mod ? 'border-[#FFCC00] ring-1 ring-[#FFCC00]/40' : 'border-neutral-200'} p-4 space-y-2.5">
+          <div class="bg-white rounded-2xl border ${it.hidden ? 'border-red-300 bg-red-50/40 opacity-80' : mod ? 'border-[#FFCC00] ring-1 ring-[#FFCC00]/40' : 'border-neutral-200'} p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <span class="px-2 py-0.5 rounded-md ${['h1', 'h2'].includes(it.tag) ? 'bg-[#FFCC00] text-[#000000]' : 'bg-neutral-100 text-neutral-700'} text-[10px] font-extrabold uppercase">${esc(it.label)}</span>
-                ${mod ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Modified</span>' : ''}
+                ${it.hidden ? '<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-extrabold">Hidden / Removed</span>' : mod ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Modified</span>' : ''}
               </div>
-              ${mod ? `<button type="button" data-reset-item="${esc(it.id)}" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Reset</button>` : ''}
+              <div class="flex items-center gap-2.5">
+                <button type="button" data-toggle-hide="${esc(it.id)}" class="text-[11px] font-bold ${it.hidden ? 'text-emerald-700' : 'text-red-600'} hover:underline">${it.hidden ? 'Restore' : 'Hide / Remove'}</button>
+                ${mod ? `<button type="button" data-reset-item="${esc(it.id)}" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Reset</button>` : ''}
+              </div>
             </div>
             ${isLong
-              ? `<textarea rows="3" data-item-val="${esc(it.id)}" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm leading-relaxed focus:border-black focus:outline-none">${esc(it.value)}</textarea>`
-              : `<input type="text" data-item-val="${esc(it.id)}" value="${esc(it.value)}" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm font-semibold focus:border-black focus:outline-none" />`}
+              ? `<textarea rows="3" data-item-val="${esc(it.id)}" placeholder="Leave blank to remove from page" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm leading-relaxed focus:border-black focus:outline-none">${esc(it.value)}</textarea>`
+              : `<input type="text" data-item-val="${esc(it.id)}" value="${esc(it.value)}" placeholder="Leave blank to remove from page" class="w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm font-semibold focus:border-black focus:outline-none" />`}
           </div>
         `;
       }).join('');
@@ -2562,10 +2571,19 @@
         });
         el.addEventListener('blur', renderList);
       });
+      listEl.querySelectorAll('[data-toggle-hide]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const it = items.find((x) => x.id === btn.getAttribute('data-toggle-hide'));
+          if (!it) return;
+          it.hidden = !it.hidden;
+          renderList();
+        });
+      });
       listEl.querySelectorAll('[data-reset-item]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const it = items.find((x) => x.id === btn.getAttribute('data-reset-item'));
           if (!it) return;
+          it.hidden = false;
           if (it.type === 'link') {
             it.text = it.originalText;
             it.href = it.originalHref;
@@ -2756,17 +2774,20 @@
                 originalText: it.originalText,
                 originalHref: it.originalHref,
               };
+              if (it.hidden) out.hidden = true;
               if (!it.cardLinkOnly && it.text.trim() !== it.originalText.trim()) out.text = it.text.trim();
               if (it.href.trim() !== it.originalHref.trim()) out.href = it.href.trim();
               return out;
             }
-            return {
+            const textOut = {
               type: 'text',
               selector: it.selector,
               tag: it.tag,
               original: it.original,
               value: it.value.trim(),
             };
+            if (it.hidden) textOut.hidden = true;
+            return textOut;
           });
 
         const trimmedSchema = curSchema.trim();

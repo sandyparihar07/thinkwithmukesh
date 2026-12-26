@@ -1324,16 +1324,45 @@
         continue;
       }
       if (!el) continue;
+      if (b.hidden === true) {
+        el.remove();
+        continue;
+      }
       if (b.type === 'link') {
-        if (typeof b.href === 'string' && b.href.trim()) {
-          const safeHref = /^(javascript|vbscript|data):/i.test(b.href.trim()) ? '#' : b.href.trim();
-          el.setAttribute('href', safeHref);
+        const textCleared = typeof b.text === 'string' && b.text.trim() === '';
+        const hrefCleared = typeof b.href === 'string' && b.href.trim() === '';
+        if (textCleared && hrefCleared) {
+          el.remove();
+          continue;
         }
-        if (typeof b.text === 'string' && b.text.trim()) {
-          replaceTextPreservingIcons(el, b.text.trim());
+        if (textCleared && b.href === undefined) {
+          el.remove();
+          continue;
+        }
+        if (typeof b.href === 'string') {
+          const trimmedHref = b.href.trim();
+          if (trimmedHref) {
+            const safeHref = /^(javascript|vbscript|data):/i.test(trimmedHref) ? '#' : trimmedHref;
+            el.setAttribute('href', safeHref);
+          } else {
+            el.removeAttribute('href');
+          }
+        }
+        if (typeof b.text === 'string') {
+          const trimmedText = b.text.trim();
+          if (trimmedText) {
+            replaceTextPreservingIcons(el, trimmedText);
+          } else {
+            el.remove();
+          }
         }
       } else if (typeof b.value === 'string') {
-        replaceTextPreservingIcons(el, b.value);
+        const trimmedVal = b.value.trim();
+        if (!trimmedVal) {
+          el.remove();
+        } else {
+          replaceTextPreservingIcons(el, trimmedVal);
+        }
       }
     }
   }

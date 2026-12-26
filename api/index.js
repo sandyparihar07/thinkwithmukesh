@@ -1785,17 +1785,20 @@ export default async function handler(req, res) {
                 originalText: String(b.originalText ?? '').slice(0, 1000),
                 originalHref: String(b.originalHref ?? '').slice(0, 500),
               };
+              if (b.hidden === true) out.hidden = true;
               if (b.text !== undefined) out.text = String(b.text).trim().slice(0, 1000);
               if (b.href !== undefined) out.href = sanitizePageHref(b.href);
               return out;
             }
-            return {
+            const textOut = {
               type: 'text',
               selector,
               tag: String(b.tag || 'p').toLowerCase().slice(0, 10),
               original: String(b.original ?? '').slice(0, 4000),
               value: String(b.value ?? '').trim().slice(0, 4000),
             };
+            if (b.hidden === true) textOut.hidden = true;
+            return textOut;
           })
           .filter(Boolean);
 
