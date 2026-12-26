@@ -84,12 +84,18 @@ export default async function handler(req, res) {
 
   const urls = [];
   const today = new Date().toISOString().split('T')[0];
+  let pageSlugs = {};
+  if (settings.page_slugs) {
+    try { pageSlugs = JSON.parse(settings.page_slugs) || {}; } catch {}
+  }
 
   for (const p of STATIC_PAGES) {
     const ov = pageOverrides[p.key];
     if (ov && /noindex/i.test(String(ov.robots || ''))) continue;
+    const customSlug = pageSlugs[p.key] && String(pageSlugs[p.key]).trim();
+    const finalPath = customSlug ? (customSlug.startsWith('/') ? customSlug : `/${customSlug}`) : p.path;
     urls.push({
-      loc: `${baseUrl}${p.path}`,
+      loc: `${baseUrl}${finalPath}`,
       lastmod: (ov && toIsoDate(ov.updated_at)) || today,
       changefreq: p.changefreq,
       priority: p.priority,

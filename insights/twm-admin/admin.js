@@ -2198,6 +2198,7 @@
     { key: 'home', label: 'Home', file: 'index.html', url: '/', group: 'Core' },
     { key: 'about', label: 'About & Founder', file: 'about.html', url: '/about.html', group: 'Core' },
     { key: 'contact', label: 'Contact & Enquiries', file: 'contact.html', url: '/contact.html', group: 'Core' },
+    { key: 'seo-audit', label: 'Free SEO Audit', file: 'free-seo-audit.html', url: '/free-seo-audit.html', group: 'Core' },
     { key: 'insights', label: 'Knowledge Hub (Insights)', file: 'insights.html', url: '/insights.html', group: 'Core' },
     { key: 'consulting', label: 'Business Growth & Consulting', file: 'consulting.html', url: '/consulting.html', group: 'Offerings' },
     { key: 'services', label: 'Digital Marketing Services', file: 'services.html', url: '/services.html', group: 'Offerings' },
@@ -2324,10 +2325,12 @@
     main.innerHTML = `<div class="py-12 text-center text-sm text-neutral-500">Loading pages…</div>`;
 
     let savedMap = {};
+    let slugMap = {};
     let migrationMissing = false;
     try {
       const res = await api('/api/admin/pages');
       (res.pages || []).forEach((p) => { savedMap[p.page_key] = p; });
+      slugMap = res.slugs || {};
     } catch (err) {
       migrationMissing = true;
     }
@@ -2364,7 +2367,7 @@
                       <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
                           <div class="font-display font-extrabold text-sm text-[#000000] truncate">${esc(p.label)}</div>
-                          <div class="text-[11px] font-mono text-neutral-500 mt-0.5">${esc(p.url)}</div>
+                          <div class="text-[11px] font-mono text-neutral-500 mt-0.5">${esc(slugMap[p.key] || p.url)}${slugMap[p.key] ? ` <span class="text-emerald-700 font-sans font-bold">(custom)</span>` : ''}</div>
                         </div>
                         ${isCustom
                           ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">Customised</span>'
@@ -2419,14 +2422,17 @@
 
     let htmlText = '';
     let saved = null;
+    let curCustomSlug = '';
+    let curAutoRedirect = true;
     try {
       const [htmlRes, savedRes] = await Promise.all([
         fetch(`/${meta.file}`, { cache: 'no-store' }),
-        api(`/api/admin/pages/${encodeURIComponent(pageKey)}`).catch(() => ({ page: null })),
+        api(`/api/admin/pages/${encodeURIComponent(pageKey)}`).catch(() => ({ page: null, custom_slug: '' })),
       ]);
       if (!htmlRes.ok) throw new Error(`Could not load /${meta.file}`);
       htmlText = await htmlRes.text();
       saved = savedRes && savedRes.page ? savedRes.page : null;
+      curCustomSlug = savedRes && savedRes.custom_slug ? String(savedRes.custom_slug) : '';
     } catch (err) {
       main.innerHTML = `<div class="rounded-2xl border-2 border-red-300 bg-red-50 p-6 text-sm font-bold text-red-700">${esc(err.message)}</div>`;
       return;
@@ -2610,6 +2616,19 @@
               <label for="pg-canonical" class="block text-xs font-bold text-neutral-700 mb-1">Canonical URL (optional)</label>
               <input id="pg-canonical" type="url" value="${esc(curCanonical)}" placeholder="https://www.thinkwithm.com${esc(meta.url)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none" />
             </div>
+            <div class="md:col-span-2 pt-2 border-t border-neutral-200 grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <div>
+                <label for="pg-custom-slug" class="block text-xs font-bold text-neutral-700 mb-1">Custom URL Slug (optional)</label>
+                <input id="pg-custom-slug" type="text" ${pageKey === 'home' ? 'disabled' : ''} value="${esc(curCustomSlug)}" placeholder="${pageKey === 'home' ? '/ (fixed for Home page)' : 'e.g. /shopify-development (leave blank for default)'}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500" />
+                <p class="text-[11px] text-neutral-500 mt-1">Default URL: <code>${esc(meta.url)}</code></p>
+              </div>
+              <div class="pb-1 md:pb-6">
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-neutral-700 cursor-pointer ${pageKey === 'home' ? 'opacity-50' : ''}">
+                  <input id="pg-auto-redirect" type="checkbox" ${pageKey === 'home' ? 'disabled' : 'checked'} class="w-4 h-4 rounded border-neutral-300 accent-black" />
+                  <span>Auto-create 301 redirect from old URL to new slug</span>
+                </label>
+              </div>
+            </div>
           </div>
           <div class="space-y-2 pt-1 border-t border-neutral-200">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2651,6 +2670,8 @@
     document.getElementById('pg-seo-desc')?.addEventListener('input', (e) => { curSeoDesc = e.target.value; });
     document.getElementById('pg-robots')?.addEventListener('change', (e) => { curRobots = e.target.value; });
     document.getElementById('pg-canonical')?.addEventListener('input', (e) => { curCanonical = e.target.value; });
+    document.getElementById('pg-custom-slug')?.addEventListener('input', (e) => { curCustomSlug = e.target.value; });
+    document.getElementById('pg-auto-redirect')?.addEventListener('change', (e) => { curAutoRedirect = e.target.checked; });
     const updateSchemaStatus = () => {
       const st = document.getElementById('pg-schema-status');
       if (!st) return;
@@ -2764,13 +2785,18 @@
           robots: curRobots,
           canonical_url: curCanonical.trim() || null,
           schema_json: trimmedSchema || null,
+          custom_slug: curCustomSlug.trim(),
+          auto_redirect: curAutoRedirect,
           blocks,
         };
         await api(`/api/admin/pages/${encodeURIComponent(pageKey)}`, {
           method: 'PUT',
           body: payload,
         });
-        try { sessionStorage.removeItem(`twm_page_override_${pageKey}`); } catch {}
+        try {
+          sessionStorage.removeItem(`twm_page_override_${pageKey}`);
+          sessionStorage.removeItem('twm_redirects_cache');
+        } catch {}
         toast(`Saved & published ${meta.label}!`);
       } catch (err) {
         toast(err.message || 'Could not save page content.', 'error');
@@ -3018,13 +3044,16 @@
   // --------------------------------------------------------------------------
   async function renderSeoFiles() {
     setTopbar(
-      'Sitemap & Robots',
-      `<div class="flex items-center gap-2">
+      'Sitemap, Robots & LLMs',
+      `<div class="flex flex-wrap items-center gap-2">
         <a href="/sitemap.xml" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1.5">
-          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>Live sitemap.xml</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>sitemap.xml</span>
         </a>
         <a href="/robots.txt" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1.5">
-          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>Live robots.txt</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>robots.txt</span>
+        </a>
+        <a href="/llms.txt" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-800 hover:bg-neutral-100 inline-flex items-center gap-1.5">
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>llms.txt</span>
         </a>
         <button type="button" id="sf-save-btn" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] font-extrabold text-xs hover:brightness-95 transition inline-flex items-center gap-1.5">
           <i data-lucide="save" class="w-3.5 h-3.5"></i><span>Save &amp; Publish</span>
@@ -3114,6 +3143,30 @@
             </div>
           </div>
         </div>
+
+        <!-- llms.txt editor -->
+        <div class="bg-white rounded-2xl border-2 border-[#000000] p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="font-display font-extrabold text-base text-[#000000]">llms.txt (AI Search Guide)</h3>
+              <p class="text-xs text-neutral-500">Served dynamically at <code>/llms.txt</code> for ChatGPT, Claude, Perplexity &amp; Gemini crawlers.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="sf-llms-mode" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:border-black focus:outline-none">
+                <option value="auto" ${sf.llms_mode === 'auto' ? 'selected' : ''}>Auto-Dynamic (Recommended)</option>
+                <option value="custom" ${sf.llms_mode === 'custom' ? 'selected' : ''}>Custom Markdown Override</option>
+              </select>
+              <button type="button" id="sf-load-live-llms" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-100">Load Live</button>
+            </div>
+          </div>
+          <div id="sf-llms-auto-note" class="${sf.llms_mode === 'auto' ? '' : 'hidden'} rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-900">
+            <strong>Auto-Dynamic is active.</strong> <code>/llms.txt</code> automatically lists ThinkWithM's overview, all indexable pages (using custom URL slugs if set), and your latest 50 published Insights articles.
+          </div>
+          <div id="sf-llms-custom-wrap" class="${sf.llms_mode === 'custom' ? '' : 'hidden'} space-y-2">
+            <label for="sf-llms-txt" class="block text-xs font-bold text-neutral-700">Custom llms.txt (Markdown)</label>
+            <textarea id="sf-llms-txt" rows="12" spellcheck="false" placeholder="# ThinkWithM&#10;&#10;&gt; Summary for AI engines..." class="w-full px-3.5 py-3 rounded-xl border border-neutral-300 text-xs font-mono leading-relaxed bg-neutral-50 focus:bg-white focus:border-black focus:outline-none">${esc(sf.llms_custom_txt)}</textarea>
+          </div>
+        </div>
       </div>
     `;
     refreshIcons(main);
@@ -3123,6 +3176,30 @@
       const isCustom = modeEl.value === 'custom';
       document.getElementById('sf-auto-wrap')?.classList.toggle('hidden', isCustom);
       document.getElementById('sf-custom-wrap')?.classList.toggle('hidden', !isCustom);
+    });
+
+    const llmsModeEl = document.getElementById('sf-llms-mode');
+    llmsModeEl?.addEventListener('change', () => {
+      const isCustom = llmsModeEl.value === 'custom';
+      document.getElementById('sf-llms-auto-note')?.classList.toggle('hidden', isCustom);
+      document.getElementById('sf-llms-custom-wrap')?.classList.toggle('hidden', !isCustom);
+    });
+
+    document.getElementById('sf-load-live-llms')?.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/llms.txt', { cache: 'no-store' });
+        const txt = await res.text();
+        const ta = document.getElementById('sf-llms-txt');
+        if (ta) ta.value = txt;
+        if (llmsModeEl) {
+          llmsModeEl.value = 'custom';
+          document.getElementById('sf-llms-auto-note')?.classList.add('hidden');
+          document.getElementById('sf-llms-custom-wrap')?.classList.remove('hidden');
+        }
+        toast('Loaded current live llms.txt.');
+      } catch {
+        toast('Could not fetch live llms.txt.', 'error');
+      }
     });
 
     document.getElementById('sf-reset-robots')?.addEventListener('click', () => {
@@ -3155,9 +3232,11 @@
             sitemap_base_url: document.getElementById('sf-base-url').value,
             sitemap_extra_urls: document.getElementById('sf-extra-urls').value,
             sitemap_custom_xml: document.getElementById('sf-custom-xml').value,
+            llms_mode: document.getElementById('sf-llms-mode').value,
+            llms_custom_txt: document.getElementById('sf-llms-txt').value,
           },
         });
-        toast('Saved & published sitemap.xml and robots.txt!');
+        toast('Saved & published sitemap.xml, robots.txt & llms.txt!');
       } catch (err) {
         toast(err.message || 'Could not save SEO files.', 'error');
       } finally {

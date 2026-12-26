@@ -1,8 +1,31 @@
 /**
- * ThinkWithM Dynamic 301/302 Redirect Handler (Vercel Serverless)
- * Invoked only when no static file or explicit route matches a requested path.
+ * ThinkWithM Dynamic 301/302 Redirect & Custom Page Slug Handler (Vercel Serverless)
+ * Invoked when no static file or explicit route matches a requested path:
+ *   1. Checks custom page URL slugs stored in public.settings (`page_slugs`) -> serves HTML (HTTP 200)
+ *   2. Checks dynamic redirects stored in public.redirects -> returns HTTP 301/302
+ *   3. Otherwise returns a clean 404 page
  */
-import { escapeHtml, getSupabase } from './_lib/core.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { escapeHtml, getSettingsMap, getSupabase } from './_lib/core.js';
+
+const PAGE_KEY_FILES = {
+  home: 'index.html',
+  about: 'about.html',
+  consulting: 'consulting.html',
+  services: 'services.html',
+  shopify: 'shopify-website-development.html',
+  wordpress: 'wordpress-website-development.html',
+  'ai-website': 'ai-website-development.html',
+  'ai-seo': 'ai-seo.html',
+  course: 'course.html',
+  corporate: 'corporate.html',
+  'seo-audit': 'free-seo-audit.html',
+  insights: 'insights.html',
+  contact: 'contact.html',
+  privacy: 'privacy.html',
+  terms: 'terms.html',
+};
 
 function normalizePath(raw) {
   let p = String(raw || '/').trim();
@@ -51,6 +74,35 @@ export default async function handler(req, res) {
 
   try {
     const supabase = getSupabase();
+
+    // 1. Check custom page slugs (serve the matching HTML file directly with HTTP 200)
+    const settings = await getSettingsMap(supabase);
+    if (settings.page_slugs) {
+      let slugMap = {};
+      try { slugMap = JSON.parse(settings.page_slugs) || {}; } catch {}
+      for (const [pageKey, customSlug] of Object.entries(slugMap)) {
+        const targetFile = PAGE_KEY_FILES[pageKey];
+        if (!targetFile || !customSlug) continue;
+        if (normalizePath(customSlug) === normalized) {
+          const fullPath = path.join(process.cwd(), targetFile);
+          if (fs.existsSync(fullPath)) {
+            let html = fs.readFileSync(fullPath, 'utf8');
+            // Inject <base href="/"> if custom slug is nested (so relative css/js/assets resolve cleanly)
+            if (normalized.split('/').length > 2 && !/<base\b/i.test(html)) {
+              html = html.replace(/<head[^>]*>/i, (m) => `${m}\n  <base href="/" />`);
+            }
+            // Inject pageKey attribute hint so client-side SEO/content loader knows the pageKey
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+            res.end(html);
+            return;
+          }
+        }
+      }
+    }
+
+    // 2. Check dynamic 301 / 302 redirects
     const candidates = normalized === '/' ? ['/'] : [normalized, `${normalized}/`];
     const { data: rows, error } = await supabase
       .from('redirects')
@@ -72,7 +124,7 @@ export default async function handler(req, res) {
       }
     }
   } catch {
-    // Fall through to clean 404 if Supabase is unavailable or migration not yet run
+    // Fall through to clean 404 if Supabase is unavailable
   }
 
   send404(res, normalized);

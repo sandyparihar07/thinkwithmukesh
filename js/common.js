@@ -1333,7 +1333,7 @@
   function applyPageContentOverrides(activePage) {
     const allowed = new Set([
       'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
-      'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms',
+      'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms', 'seo-audit',
     ]);
     if (!allowed.has(activePage)) return;
     // Do not apply Insights listing overrides onto individual blog article pages

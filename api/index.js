@@ -377,7 +377,7 @@ export default async function handler(req, res) {
       const pageKey = publicPageMatch[1];
       const allowedPageKeys = new Set([
         'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
-        'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms',
+        'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms', 'seo-audit',
       ]);
       if (!allowedPageKeys.has(pageKey)) {
         return sendJson(res, { error: 'Page not found.' }, 404);
@@ -1617,8 +1617,42 @@ export default async function handler(req, res) {
     // ------------------------------------------------------------------
     const allowedAdminPageKeys = new Set([
       'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
-      'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms',
+      'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms', 'seo-audit',
     ]);
+    const defaultPagePaths = {
+      home: '/',
+      about: '/about.html',
+      services: '/services.html',
+      shopify: '/shopify-website-development.html',
+      wordpress: '/wordpress-website-development.html',
+      'ai-website': '/ai-website-development.html',
+      'ai-seo': '/ai-seo.html',
+      consulting: '/consulting.html',
+      course: '/course.html',
+      corporate: '/corporate.html',
+      'seo-audit': '/free-seo-audit.html',
+      insights: '/insights',
+      contact: '/contact.html',
+      privacy: '/privacy.html',
+      terms: '/terms.html',
+    };
+    const normalizeSlugPath = (raw) => {
+      let s = String(raw || '').trim().toLowerCase();
+      if (!s) return '';
+      s = s.split('?')[0].split('#')[0];
+      s = s.replace(/[^a-z0-9/_\-.]/g, '-').replace(/-+/g, '-').replace(/\/+/g, '/');
+      if (!s.startsWith('/')) s = `/${s}`;
+      if (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1);
+      return s;
+    };
+    const getPageSlugsMap = async () => {
+      try {
+        const st = await getSettingsMap(supabase);
+        return st.page_slugs ? (JSON.parse(st.page_slugs) || {}) : {};
+      } catch {
+        return {};
+      }
+    };
     const sanitizePageHref = (raw) => {
       const v = String(raw ?? '').trim();
       if (!v) return '';
@@ -1627,10 +1661,13 @@ export default async function handler(req, res) {
     };
 
     if (path === '/api/admin/pages' && method === 'GET') {
-      const { data: rows, error } = await supabase
-        .from('page_content')
-        .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
-        .order('updated_at', { ascending: false });
+      const [{ data: rows, error }, slugMap] = await Promise.all([
+        supabase
+          .from('page_content')
+          .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
+          .order('updated_at', { ascending: false }),
+        getPageSlugsMap(),
+      ]);
       if (error) throw error;
       const summary = (rows || []).map((r) => ({
         page_key: r.page_key,
@@ -1639,11 +1676,12 @@ export default async function handler(req, res) {
         robots: r.robots || 'index, follow',
         canonical_url: r.canonical_url || '',
         has_schema: Boolean(r.schema_json && String(r.schema_json).trim()),
+        custom_slug: slugMap[r.page_key] || '',
         block_count: Array.isArray(r.blocks) ? r.blocks.length : 0,
         updated_by: r.updated_by || '',
         updated_at: r.updated_at,
       }));
-      return sendJson(res, { pages: summary });
+      return sendJson(res, { pages: summary, slugs: slugMap });
     }
 
     const adminPageMatch = path.match(/^\/api\/admin\/pages\/([a-z0-9-]+)$/);
@@ -1654,17 +1692,67 @@ export default async function handler(req, res) {
       }
 
       if (method === 'GET') {
-        const { data: row, error } = await supabase
-          .from('page_content')
-          .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
-          .eq('page_key', pageKey)
-          .maybeSingle();
+        const [{ data: row, error }, slugMap] = await Promise.all([
+          supabase
+            .from('page_content')
+            .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
+            .eq('page_key', pageKey)
+            .maybeSingle(),
+          getPageSlugsMap(),
+        ]);
         if (error) throw error;
-        return sendJson(res, { page: row || null });
+        return sendJson(res, { page: row || null, custom_slug: slugMap[pageKey] || '' });
       }
 
       if (method === 'PUT') {
         const body = await readJsonBody(req);
+        // Handle custom URL slug (stored in public.settings.page_slugs)
+        let savedCustomSlug = null;
+        if (body.custom_slug !== undefined) {
+          const slugMap = await getPageSlugsMap();
+          const prevSlug = slugMap[pageKey] || '';
+          const nextSlug = normalizeSlugPath(body.custom_slug);
+          if (nextSlug) {
+            if (pageKey === 'home') {
+              return sendJson(res, { error: 'The Home page URL slug (/) cannot be changed.' }, 400);
+            }
+            if (nextSlug === '/' || nextSlug.startsWith('/api') || nextSlug.startsWith('/insights/twm-admin') || nextSlug.startsWith('/assets')) {
+              return sendJson(res, { error: 'That URL slug is reserved by the system.' }, 400);
+            }
+            const collision = Object.entries(slugMap).find(([k, v]) => k !== pageKey && normalizeSlugPath(v) === nextSlug);
+            if (collision) {
+              return sendJson(res, { error: `That URL slug is already used by page "${collision[0]}".` }, 409);
+            }
+            slugMap[pageKey] = nextSlug;
+            savedCustomSlug = nextSlug;
+            // Optionally auto-create a 301 redirect from the old URL to the new custom slug
+            if (body.auto_redirect !== false) {
+              const oldPath = prevSlug && prevSlug !== nextSlug ? prevSlug : defaultPagePaths[pageKey];
+              if (oldPath && oldPath !== '/' && oldPath !== nextSlug) {
+                try {
+                  await supabase.from('redirects').upsert(
+                    {
+                      from_path: normalizeSlugPath(oldPath),
+                      to_url: nextSlug,
+                      status_code: 301,
+                      is_active: true,
+                      note: `Auto-redirect from ${pageKey} slug update`,
+                      updated_by: user.username || 'admin',
+                      updated_at: utcNowIso(),
+                    },
+                    { onConflict: 'from_path' }
+                  );
+                } catch {}
+              }
+            }
+          } else {
+            delete slugMap[pageKey];
+            savedCustomSlug = '';
+          }
+          await supabase
+            .from('settings')
+            .upsert({ key: 'page_slugs', value: JSON.stringify(slugMap) }, { onConflict: 'key' });
+        }
         const seo_title = body.seo_title != null ? String(body.seo_title).trim().slice(0, 200) : null;
         const seo_description = body.seo_description != null ? String(body.seo_description).trim().slice(0, 400) : null;
         const rawRobots = String(body.robots || 'index, follow').trim();
@@ -1878,6 +1966,8 @@ export default async function handler(req, res) {
           sitemap_base_url: settings.sitemap_base_url || settings.site_url || 'https://www.thinkwithm.com',
           sitemap_extra_urls: settings.sitemap_extra_urls || '',
           sitemap_custom_xml: settings.sitemap_custom_xml || '',
+          llms_mode: settings.llms_mode === 'custom' ? 'custom' : 'auto',
+          llms_custom_txt: settings.llms_custom_txt || '',
         },
         stats: {
           static_pages: 15,
@@ -1894,6 +1984,8 @@ export default async function handler(req, res) {
       const sitemap_base_url = String(body.sitemap_base_url || 'https://www.thinkwithm.com').trim().replace(/\/+$/, '').slice(0, 300);
       const sitemap_extra_urls = String(body.sitemap_extra_urls ?? '').trim().slice(0, 20000);
       const sitemap_custom_xml = String(body.sitemap_custom_xml ?? '').trim().slice(0, 200000);
+      const llms_mode = body.llms_mode === 'custom' ? 'custom' : 'auto';
+      const llms_custom_txt = String(body.llms_custom_txt ?? '').trim().slice(0, 100000);
 
       if (sitemap_mode === 'custom' && sitemap_custom_xml && !sitemap_custom_xml.includes('<urlset')) {
         return sendJson(res, { error: 'Custom sitemap XML must contain a valid <urlset> root element.' }, 400);
@@ -1905,6 +1997,8 @@ export default async function handler(req, res) {
         ['sitemap_base_url', sitemap_base_url],
         ['sitemap_extra_urls', sitemap_extra_urls],
         ['sitemap_custom_xml', sitemap_custom_xml],
+        ['llms_mode', llms_mode],
+        ['llms_custom_txt', llms_custom_txt],
       ];
       for (const [key, value] of entries) {
         const { error } = await supabase.from('settings').upsert({ key, value }, { onConflict: 'key' });
