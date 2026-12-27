@@ -75,13 +75,26 @@ export default async function handler(req, res) {
   try {
     const supabase = getSupabase();
 
-    // 1. Check custom page slugs (serve the matching HTML file directly with HTTP 200)
+    // 1. Check custom page slugs & cloned custom pages (serve HTML with HTTP 200)
     const settings = await getSettingsMap(supabase);
+    let customPages = [];
+    if (settings.custom_pages) {
+      try {
+        const parsed = JSON.parse(settings.custom_pages);
+        if (Array.isArray(parsed)) customPages = parsed;
+      } catch {}
+    }
+    const customPageByKey = {};
+    for (const cp of customPages) {
+      if (cp && cp.key && cp.source_file) customPageByKey[cp.key] = cp;
+    }
+
     if (settings.page_slugs) {
       let slugMap = {};
       try { slugMap = JSON.parse(settings.page_slugs) || {}; } catch {}
       for (const [pageKey, customSlug] of Object.entries(slugMap)) {
-        const targetFile = PAGE_KEY_FILES[pageKey];
+        const cp = customPageByKey[pageKey];
+        const targetFile = PAGE_KEY_FILES[pageKey] || (cp && cp.source_file);
         if (!targetFile || !customSlug) continue;
         if (normalizePath(customSlug) === normalized) {
           const fullPath = path.join(process.cwd(), targetFile);
@@ -91,7 +104,10 @@ export default async function handler(req, res) {
             if (normalized.split('/').length > 2 && !/<base\b/i.test(html)) {
               html = html.replace(/<head[^>]*>/i, (m) => `${m}\n  <base href="/" />`);
             }
-            // Inject pageKey attribute hint so client-side SEO/content loader knows the pageKey
+            // Replace data-page so cloned pages load their own independent overrides
+            if (cp) {
+              html = html.replace(/data-page="[^"]*"/i, `data-page="${escapeHtml(pageKey)}"`);
+            }
             res.statusCode = 200;
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
             res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');

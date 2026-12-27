@@ -895,6 +895,7 @@
     setTopbar(
       postId ? 'Edit Blog Post' : 'Create New Blog Post',
       `<button type="button" id="ed-back-btn" class="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-bold hover:bg-neutral-100">← All Posts</button>
+       ${postId ? `<button type="button" id="ed-duplicate-btn" class="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-bold hover:bg-neutral-100 inline-flex items-center gap-1.5"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>Duplicate</span></button>` : ''}
        <button type="button" id="ed-preview-btn" class="px-3.5 py-2 rounded-xl bg-neutral-900 text-white text-xs font-bold hover:opacity-90 inline-flex items-center gap-1.5">
          <i data-lucide="eye" class="w-3.5 h-3.5 text-[#FFCC00]"></i><span>Preview</span>
        </button>
@@ -1544,6 +1545,15 @@
     };
 
     document.getElementById('ed-back-btn').addEventListener('click', () => navigate('posts', { status: 'all' }));
+    document.getElementById('ed-duplicate-btn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/admin/posts/${postId}/duplicate`, { method: 'POST' });
+        toast('Blog post duplicated as draft!');
+        navigate('editor', { postId: res.post.id });
+      } catch (err) {
+        toast(err.message || 'Could not duplicate post.', 'error');
+      }
+    });
     document.getElementById('ed-save-top-btn').addEventListener('click', () => savePost());
     document.getElementById('ed-btn-draft').addEventListener('click', () => savePost('draft'));
     document.getElementById('ed-btn-schedule').addEventListener('click', () => {
@@ -2326,16 +2336,83 @@
 
     let savedMap = {};
     let slugMap = {};
+    let customPages = [];
     let migrationMissing = false;
     try {
       const res = await api('/api/admin/pages');
       (res.pages || []).forEach((p) => { savedMap[p.page_key] = p; });
       slugMap = res.slugs || {};
+      customPages = Array.isArray(res.custom_pages) ? res.custom_pages : [];
+      state.customPages = customPages;
     } catch (err) {
       migrationMissing = true;
     }
 
-    const groups = ['Core', 'Offerings', 'Development & AI', 'Legal'];
+    const allPages = [
+      ...EDITABLE_PAGES,
+      ...customPages.map((cp) => ({
+        key: cp.key,
+        label: cp.label,
+        file: cp.source_file,
+        url: slugMap[cp.key] || cp.url,
+        group: 'Cloned Pages',
+        isClone: true,
+      })),
+    ];
+
+    const groups = ['Core', 'Offerings', 'Development & AI', 'Legal', ...(customPages.length ? ['Cloned Pages'] : [])];
+
+    const openDuplicatePageModal = (pageMeta) => {
+      const baseSlug = (slugMap[pageMeta.key] || pageMeta.url || '/page').replace(/\.html$/i, '');
+      const suggestedSlug = `${baseSlug === '/' ? '/home' : baseSlug}-copy`;
+      openModal(`
+        <div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div class="bg-white rounded-2xl border-2 border-[#000000] shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="font-display font-extrabold text-lg text-[#000000]">Duplicate Page</h3>
+                <p class="text-xs text-neutral-500 mt-0.5">Clones <strong>${esc(pageMeta.label)}</strong> with all its SEO, text &amp; link settings.</p>
+              </div>
+              <button type="button" data-modal-close class="p-1 rounded-lg hover:bg-neutral-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+            <form id="dup-page-form" class="space-y-3">
+              <div>
+                <label for="dup-pg-label" class="block text-xs font-bold text-neutral-700 mb-1">New Page Name *</label>
+                <input id="dup-pg-label" type="text" required value="${esc(pageMeta.label)} (Copy)" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:border-black focus:outline-none" />
+              </div>
+              <div>
+                <label for="dup-pg-slug" class="block text-xs font-bold text-neutral-700 mb-1">New URL Slug *</label>
+                <input id="dup-pg-slug" type="text" required value="${esc(suggestedSlug)}" placeholder="/new-page-url" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm font-mono focus:border-black focus:outline-none" />
+              </div>
+              <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" data-modal-close class="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-100">Cancel</button>
+                <button type="submit" id="dup-pg-submit" class="px-4 py-2 rounded-xl bg-[#FFCC00] text-[#000000] text-xs font-extrabold hover:brightness-95">Clone Page</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `);
+      document.getElementById('dup-page-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('dup-pg-submit');
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/admin/pages/${encodeURIComponent(pageMeta.key)}/duplicate`, {
+            method: 'POST',
+            body: {
+              label: document.getElementById('dup-pg-label').value.trim(),
+              slug: document.getElementById('dup-pg-slug').value.trim(),
+            },
+          });
+          closeModal();
+          toast(`Cloned "${res.page.label}" at ${res.page.url}!`);
+          renderPages();
+        } catch (err) {
+          toast(err.message || 'Could not duplicate page.', 'error');
+          btn.disabled = false;
+        }
+      });
+    };
     main.innerHTML = `
       <div class="space-y-6">
         <div class="bg-white rounded-2xl border-2 border-[#000000] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2354,7 +2431,7 @@
         ` : ''}
 
         ${groups.map((grp) => {
-          const pages = EDITABLE_PAGES.filter((p) => p.group === grp);
+          const pages = allPages.filter((p) => p.group === grp);
           return `
             <div class="space-y-3">
               <h4 class="text-xs font-extrabold uppercase tracking-wider text-neutral-500 px-1">${esc(grp)}</h4>
@@ -2367,7 +2444,7 @@
                       <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
                           <div class="font-display font-extrabold text-sm text-[#000000] truncate">${esc(p.label)}</div>
-                          <div class="text-[11px] font-mono text-neutral-500 mt-0.5">${esc(slugMap[p.key] || p.url)}${slugMap[p.key] ? ` <span class="text-emerald-700 font-sans font-bold">(custom)</span>` : ''}</div>
+                          <div class="text-[11px] font-mono text-neutral-500 mt-0.5">${esc(slugMap[p.key] || p.url)}${p.isClone ? ' <span class="text-indigo-700 font-sans font-bold">(cloned)</span>' : slugMap[p.key] ? ' <span class="text-emerald-700 font-sans font-bold">(custom)</span>' : ''}</div>
                         </div>
                         ${isCustom
                           ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">Customised</span>'
@@ -2376,15 +2453,19 @@
                       <div class="text-[11px] text-neutral-500 flex-1">
                         ${isCustom
                           ? `${saved.block_count || 0} edited block(s) • Updated ${esc(formatShortDate(saved.updated_at))}`
-                          : 'Using default HTML content.'}
+                          : p.isClone ? `Cloned from ${esc(p.file)}` : 'Using default HTML content.'}
                       </div>
                       <div class="flex items-center gap-2 pt-1">
                         <button type="button" data-edit-page="${esc(p.key)}" class="flex-1 py-2 px-3 rounded-xl bg-[#000000] text-[#FFCC00] text-xs font-extrabold hover:opacity-90 transition inline-flex items-center justify-center gap-1.5">
                           <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>Edit Content</span>
                         </button>
-                        <a href="${esc(p.url)}?preview_page=1" target="_blank" rel="noopener" class="p-2 rounded-xl border border-neutral-300 text-neutral-700 hover:bg-neutral-100 transition" title="View Live Page" aria-label="View Live Page">
+                        <button type="button" data-dup-page="${esc(p.key)}" class="p-2 rounded-xl border border-neutral-300 text-neutral-700 hover:bg-[#FFCC00]/30 transition" title="Duplicate Page" aria-label="Duplicate Page">
+                          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <a href="${esc(slugMap[p.key] || p.url)}?preview_page=1" target="_blank" rel="noopener" class="p-2 rounded-xl border border-neutral-300 text-neutral-700 hover:bg-neutral-100 transition" title="View Live Page" aria-label="View Live Page">
                           <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
                         </a>
+                        ${p.isClone ? `<button type="button" data-del-clone="${esc(p.key)}" class="p-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 transition" title="Delete Cloned Page" aria-label="Delete Cloned Page"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
                       </div>
                     </div>
                   `;
@@ -2399,10 +2480,41 @@
     main.querySelectorAll('[data-edit-page]').forEach((btn) => {
       btn.addEventListener('click', () => navigate('page-editor', { pageKey: btn.getAttribute('data-edit-page') }));
     });
+    main.querySelectorAll('[data-dup-page]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-dup-page');
+        const pm = allPages.find((x) => x.key === key);
+        if (pm) openDuplicatePageModal(pm);
+      });
+    });
+    main.querySelectorAll('[data-del-clone]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const key = btn.getAttribute('data-del-clone');
+        const pm = allPages.find((x) => x.key === key);
+        const ok = await confirmDialog({
+          title: `Delete cloned page "${pm ? pm.label : key}"?`,
+          message: 'This removes the cloned URL and all of its custom overrides permanently.',
+          confirmText: 'Delete Clone',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/pages/${encodeURIComponent(key)}?remove_clone=1`, { method: 'DELETE' });
+          toast('Cloned page deleted.');
+          renderPages();
+        } catch (err) {
+          toast(err.message || 'Could not delete cloned page.', 'error');
+        }
+      });
+    });
   }
 
   async function renderPageEditor(pageKey) {
-    const meta = EDITABLE_PAGES.find((p) => p.key === pageKey);
+    let meta = EDITABLE_PAGES.find((p) => p.key === pageKey);
+    if (!meta && Array.isArray(state.customPages)) {
+      const cp = state.customPages.find((c) => c && c.key === pageKey);
+      if (cp) meta = { key: cp.key, label: cp.label, file: cp.source_file, url: cp.url, group: 'Cloned Pages', isClone: true };
+    }
     if (!meta) return navigate('pages');
 
     setTopbar(

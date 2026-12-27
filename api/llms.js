@@ -88,6 +88,20 @@ export default async function handler(req, res) {
     lines.push(`- [${p.title}](${baseUrl}${finalPath}): ${p.desc}`);
   }
 
+  if (settings.custom_pages) {
+    try {
+      const customPages = JSON.parse(settings.custom_pages);
+      if (Array.isArray(customPages)) {
+        for (const cp of customPages) {
+          if (!cp || !cp.key || noindexKeys.has(cp.key)) continue;
+          const cpPath = (pageSlugs[cp.key] || cp.url || '').trim();
+          if (!cpPath) continue;
+          lines.push(`- [${cp.label || cp.key}](${baseUrl}${cpPath.startsWith('/') ? cpPath : `/${cpPath}`})`);
+        }
+      }
+    } catch {}
+  }
+
   if (posts.length > 0) {
     lines.push('', '## Latest Insights Articles', '');
     for (const post of posts) {

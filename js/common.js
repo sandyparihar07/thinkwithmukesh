@@ -1372,7 +1372,7 @@
       'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
       'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms', 'seo-audit',
     ]);
-    if (!allowed.has(activePage)) return;
+    if (!allowed.has(activePage) && !String(activePage).startsWith('custom-')) return;
     // Do not apply Insights listing overrides onto individual blog article pages
     if (document.getElementById('twm-article-root')) return;
 

@@ -379,7 +379,7 @@ export default async function handler(req, res) {
         'home', 'about', 'services', 'shopify', 'wordpress', 'ai-website', 'ai-seo',
         'consulting', 'course', 'corporate', 'insights', 'contact', 'privacy', 'terms', 'seo-audit',
       ]);
-      if (!allowedPageKeys.has(pageKey)) {
+      if (!allowedPageKeys.has(pageKey) && !pageKey.startsWith('custom-')) {
         return sendJson(res, { error: 'Page not found.' }, 404);
       }
       const { data: row, error } = await supabase
@@ -1660,13 +1660,24 @@ export default async function handler(req, res) {
       return v.slice(0, 500);
     };
 
+    const getCustomPagesList = async () => {
+      try {
+        const st = await getSettingsMap(supabase);
+        const list = st.custom_pages ? JSON.parse(st.custom_pages) : [];
+        return Array.isArray(list) ? list : [];
+      } catch {
+        return [];
+      }
+    };
+
     if (path === '/api/admin/pages' && method === 'GET') {
-      const [{ data: rows, error }, slugMap] = await Promise.all([
+      const [{ data: rows, error }, slugMap, customPages] = await Promise.all([
         supabase
           .from('page_content')
           .select('page_key, seo_title, seo_description, robots, canonical_url, schema_json, blocks, updated_by, updated_at')
           .order('updated_at', { ascending: false }),
         getPageSlugsMap(),
+        getCustomPagesList(),
       ]);
       if (error) throw error;
       const summary = (rows || []).map((r) => ({
@@ -1681,13 +1692,87 @@ export default async function handler(req, res) {
         updated_by: r.updated_by || '',
         updated_at: r.updated_at,
       }));
-      return sendJson(res, { pages: summary, slugs: slugMap });
+      return sendJson(res, { pages: summary, slugs: slugMap, custom_pages: customPages });
+    }
+
+    const dupPageMatch = path.match(/^\/api\/admin\/pages\/([a-z0-9-]+)\/duplicate$/);
+    if (dupPageMatch && method === 'POST') {
+      const srcKey = dupPageMatch[1];
+      const customPages = await getCustomPagesList();
+      const srcClone = customPages.find((c) => c && c.key === srcKey);
+      if (!allowedAdminPageKeys.has(srcKey) && !srcClone) {
+        return sendJson(res, { error: 'Source page not found.' }, 404);
+      }
+      const body = await readJsonBody(req);
+      const sourceFile = srcClone
+        ? srcClone.source_file
+        : (defaultPagePaths[srcKey] === '/' ? 'index.html' : String(defaultPagePaths[srcKey] || '').replace(/^\/+/, ''));
+      if (!sourceFile) return sendJson(res, { error: 'Could not determine source HTML file.' }, 400);
+
+      const newLabel = String(body.label || `${srcClone ? srcClone.label : srcKey} (Copy)`).trim().slice(0, 120);
+      const slugMap = await getPageSlugsMap();
+      let newSlug = normalizeSlugPath(body.slug || `${srcKey}-copy`);
+      if (!newSlug || newSlug === '/' || newSlug.startsWith('/api') || newSlug.startsWith('/insights/twm-admin') || newSlug.startsWith('/assets')) {
+        return sendJson(res, { error: 'Please enter a valid, non-reserved URL slug (e.g. /shopify-offer).' }, 400);
+      }
+      // Ensure unique slug
+      const usedSlugs = new Set(Object.values(slugMap).map((v) => normalizeSlugPath(v)));
+      if (usedSlugs.has(newSlug)) {
+        return sendJson(res, { error: `URL slug "${newSlug}" is already in use.` }, 409);
+      }
+
+      const newKey = `custom-${slugify(newSlug.replace(/^\/+/, ''))}-${crypto.randomBytes(2).toString('hex')}`;
+      const now = utcNowIso();
+
+      // Copy existing page_content overrides if present
+      try {
+        const { data: srcRow } = await supabase
+          .from('page_content')
+          .select('seo_title, seo_description, robots, canonical_url, schema_json, blocks')
+          .eq('page_key', srcKey)
+          .maybeSingle();
+        if (srcRow) {
+          await supabase.from('page_content').upsert(
+            {
+              page_key: newKey,
+              seo_title: srcRow.seo_title || newLabel,
+              seo_description: srcRow.seo_description || null,
+              robots: srcRow.robots || 'index, follow',
+              canonical_url: null,
+              schema_json: srcRow.schema_json || null,
+              blocks: Array.isArray(srcRow.blocks) ? srcRow.blocks : [],
+              updated_by: user.username || 'admin',
+              updated_at: now,
+            },
+            { onConflict: 'page_key' }
+          );
+        }
+      } catch {}
+
+      const newClone = {
+        key: newKey,
+        label: newLabel,
+        source_key: srcClone ? srcClone.source_key : srcKey,
+        source_file: sourceFile,
+        url: newSlug,
+        group: 'Cloned Pages',
+        created_at: now,
+      };
+      customPages.unshift(newClone);
+      slugMap[newKey] = newSlug;
+
+      await Promise.all([
+        supabase.from('settings').upsert({ key: 'custom_pages', value: JSON.stringify(customPages) }, { onConflict: 'key' }),
+        supabase.from('settings').upsert({ key: 'page_slugs', value: JSON.stringify(slugMap) }, { onConflict: 'key' }),
+      ]);
+
+      return sendJson(res, { ok: true, page: newClone }, 201);
     }
 
     const adminPageMatch = path.match(/^\/api\/admin\/pages\/([a-z0-9-]+)$/);
     if (adminPageMatch) {
       const pageKey = adminPageMatch[1];
-      if (!allowedAdminPageKeys.has(pageKey)) {
+      if (!allowedAdminPageKeys.has(pageKey) && !pageKey.startsWith('custom-')) {
         return sendJson(res, { error: 'Unknown page key.' }, 404);
       }
 
@@ -1826,6 +1911,15 @@ export default async function handler(req, res) {
       if (method === 'DELETE') {
         const { error } = await supabase.from('page_content').delete().eq('page_key', pageKey);
         if (error) throw error;
+        if (qs.remove_clone === '1' && pageKey.startsWith('custom-')) {
+          const [customPages, slugMap] = await Promise.all([getCustomPagesList(), getPageSlugsMap()]);
+          const nextPages = customPages.filter((c) => c && c.key !== pageKey);
+          delete slugMap[pageKey];
+          await Promise.all([
+            supabase.from('settings').upsert({ key: 'custom_pages', value: JSON.stringify(nextPages) }, { onConflict: 'key' }),
+            supabase.from('settings').upsert({ key: 'page_slugs', value: JSON.stringify(slugMap) }, { onConflict: 'key' }),
+          ]);
+        }
         return sendJson(res, { ok: true });
       }
     }

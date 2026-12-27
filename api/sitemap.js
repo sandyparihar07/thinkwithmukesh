@@ -102,6 +102,28 @@ export default async function handler(req, res) {
     });
   }
 
+  // Include cloned custom pages
+  if (settings.custom_pages) {
+    try {
+      const customPages = JSON.parse(settings.custom_pages);
+      if (Array.isArray(customPages)) {
+        for (const cp of customPages) {
+          if (!cp || !cp.key) continue;
+          const ov = pageOverrides[cp.key];
+          if (ov && /noindex/i.test(String(ov.robots || ''))) continue;
+          const cpSlug = (pageSlugs[cp.key] || cp.url || '').trim();
+          if (!cpSlug) continue;
+          urls.push({
+            loc: `${baseUrl}${cpSlug.startsWith('/') ? cpSlug : `/${cpSlug}`}`,
+            lastmod: (ov && toIsoDate(ov.updated_at)) || toIsoDate(cp.created_at) || today,
+            changefreq: 'monthly',
+            priority: '0.8',
+          });
+        }
+      }
+    } catch {}
+  }
+
   for (const post of posts) {
     if (!post.slug) continue;
     if (/noindex/i.test(String(post.robots || ''))) continue;
